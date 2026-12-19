@@ -70,7 +70,7 @@ Architecture: $ARCH
 Maintainer: Alphin GJ <alphingj@gmail.com>
 Installed-Size: $SIZE
 Depends: python3 (>= 3.10), python3-pyqt6, python3-pyqtgraph, python3-matplotlib, python3-jinja2, fio, smartmontools, util-linux, usbutils, pkexec | policykit-1, libxcb-cursor0, libegl1, libgl1
-Recommends: python3-pyudev, nvme-cli, weasyprint
+Recommends: python3-pyudev, weasyprint
 Homepage: https://github.com/alphingj/DiskPulse
 Description: safe Linux storage discovery, fio benchmarks and SMART diagnostics
  DiskPulse Pro is a PyQt6 desktop application for Linux that inventories
