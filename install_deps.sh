@@ -10,7 +10,7 @@ fi
 sudo apt-get update
 sudo apt-get install -y \
     python3 python3-venv python3-pip \
-    fio smartmontools util-linux usbutils nvme-cli \
+    fio smartmontools util-linux usbutils \
     libxcb-cursor0 libegl1 libgl1 \
     python3-cairo python3-gi gir1.2-pango-1.0 \
     libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 \
@@ -24,8 +24,8 @@ else
 fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+sudo rm -rf /usr/libexec/diskpulse/diskpulse
 sudo install -d -m 0755 /usr/libexec/diskpulse/diskpulse/core
-sudo find /usr/libexec/diskpulse/diskpulse -mindepth 1 -delete
 sudo install -m 0644 "$ROOT/src/diskpulse/__init__.py" /usr/libexec/diskpulse/diskpulse/__init__.py
 for file in "$ROOT"/src/diskpulse/core/*.py; do
     sudo install -m 0644 "$file" "/usr/libexec/diskpulse/diskpulse/core/$(basename "$file")"
