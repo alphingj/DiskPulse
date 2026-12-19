@@ -5,8 +5,9 @@ import json
 import os
 import re
 import threading
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from .discovery import is_system_mountpoint
 from .exec import run_command
@@ -80,7 +81,6 @@ def verify_write_target(partition: DeviceInfo, mountpoint: str, size_bytes: int,
         raise UnsafeTargetError("Benchmarks require an individual mounted partition, not a whole disk")
     if partition.role != "data" or partition.fstype.lower() == "swap":
         raise UnsafeTargetError(f"Write tests are blocked on {partition.role} partitions")
-    resolved_mount = os.path.realpath(mountpoint)
     if os.path.islink(mountpoint):
         raise UnsafeTargetError("Symlinked benchmark mountpoints are not allowed")
     if not os.path.isabs(mountpoint) or is_system_mountpoint(mountpoint):
@@ -189,7 +189,7 @@ def parse_fio_json(payload: str | dict[str, Any], phase: BenchmarkPhase,
         bw_bytes=bw,
         iops=iops,
         clat_mean_ns=sum(float(clat.get("mean", 0) or 0) * float(item.get("io_bytes", 0) or 0)
-                         for item, clat in zip(directions, clats)) / total_bytes if total_bytes else 0.0,
+                         for item, clat in zip(directions, clats, strict=True)) / total_bytes if total_bytes else 0.0,
         clat_p50_ns=max((_percentile(clat, "50") for clat in clats), default=0.0),
         clat_p95_ns=max((_percentile(clat, "95") for clat in clats), default=0.0),
         clat_p99_ns=max((_percentile(clat, "99") for clat in clats), default=0.0),
