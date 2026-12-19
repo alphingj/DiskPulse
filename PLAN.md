@@ -132,8 +132,8 @@ diskpulse-pro/
 ├── PLAN.md
 ├── src/diskpulse/
 │   ├── __init__.py
-│   ├── __main__.py                 # arg parsing: --mock --headless-report --debug
-│   ├── main.py                     # QApplication bootstrap, theme, single-instance guard
+│   ├── __main__.py                 # python -m diskpulse entrypoint
+│   ├── main.py                     # argparse + QApplication bootstrap
 │   ├── core/
 │   │   ├── models.py               # dataclasses + enums (see §6)
 │   │   ├── exec.py                 # safe subprocess wrapper: timeout, env scrub, no shell
@@ -146,18 +146,16 @@ diskpulse-pro/
 │   │   ├── charts.py               # matplotlib Agg → PNG
 │   │   ├── pdf_report.py           # WeasyPrint → Qt fallback, JSON/CSV export
 │   │   ├── storage.py              # SQLite schema/migrations/queries
-│   │   └── jobs.py                 # JobRunner, batch queue, cancellation
+│   │   └── mock.py                 # hardware-free fixtures/demo data
 │   ├── ui/
-│   │   ├── main_window.py
+│   │   ├── main_window.py          # tabs, presets, status/report link, workers orchestration
 │   │   ├── workers.py              # QThread wrappers around core services
-│   │   ├── widgets/                # device_sidebar, device_card, health_gauge, smart_table,
-│   │   │                           # live_charts, log_console, compare_view, results_table,
-│   │   │                           # preset_panel, toast
+│   │   ├── widgets/                # device_sidebar, health_gauge, live_charts,
+│   │   │                           # results_table, smart_table, compare_view
 │   │   └── themes/{dark.qss,light.qss,theme.py}
 │   └── templates/
-│       ├── report.html.j2
-│       └── report_qt.html.j2       # subset-CSS variant if intersection proves too narrow
-└── tests/
+│       └── report.html.j2          # shared WeasyPrint + Qt fallback template
+├── tests/
     ├── fixtures/                   # real captured lsblk/smartctl/fio/udev/lsusb payloads
     ├── test_discovery.py
     ├── test_smart_scoring.py
