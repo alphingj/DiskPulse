@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diskpulse-pro"
+version = "1.0.0"
+description = "Safe Linux storage discovery, fio benchmarks, SMART diagnostics and PDF reports"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "DiskPulse Pro contributors"}]
+dependencies = [
+  "PyQt6>=6.5",
+  "pyqtgraph>=0.13",
+  "matplotlib>=3.7",
+  "Jinja2>=3.1",
+  "pyudev>=0.24",
+]
+
+[project.optional-dependencies]
+pdf = ["WeasyPrint>=60"]
+dev = ["pytest>=7", "pytest-qt>=4.2"]
+
+[project.scripts]
+diskpulse-pro = "diskpulse.main:main"
+diskpulse-worker = "diskpulse.core.privileged_worker:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+diskpulse = ["templates/*.j2", "ui/themes/*.qss", "ui/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

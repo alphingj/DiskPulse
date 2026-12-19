@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+from diskpulse.main import main
+
+raise SystemExit(main())

@@ -1,0 +1,486 @@
+# DiskPulse Pro — Implementation Plan
+
+Modular PyQt6 + fio + smartmontools desktop app for Linux that inventories internal/external
+storage, benchmarks it with direct I/O, scores SMART health, and emits executive PDF reports.
+
+This document is the build contract: architecture, guardrails, module interfaces, phase gates,
+and the places where the original brief needs a technical correction.
+
+**Implementation status (2026-12-02):** Phases 1–4 are implemented and the 45-test suite is green,
+including real temporary-file fio execution, two-device mock batching, PDF rendering, and offscreen
+UI cancellation/report journeys. Iterative security-audit findings were addressed.
+Physical SMART access, interactive polkit authentication, USB hot-plug behavior, and a full real-drive
+benchmark remain manual validation items; no claim of real-hardware certification is made.
+
+---
+
+## 1. Scope
+
+**In scope:** single-host, single-user Linux desktop app; discovery of all block devices with
+bus/transport telemetry; 5 benchmark presets over fio; SMART/NVMe health with risk scoring;
+self-tests; dmesg evidence; SQLite history; PDF/JSON/CSV export; PyQt6 UI with live charts;
+polkit-based privilege separation; `--mock` mode.
+
+**Out of scope (v1):** RAID/md/LVM aggregate benchmarking, network/remote targets, destructive
+tests (write patterns like `badblocks`, secure erase), Windows/macOS, telemetry upload,
+scheduled background benchmarking. Stated explicitly so the guardrails stay simple.
+
+---
+
+## 2. Environment preflight (measured on this host)
+
+| Item | State | Consequence for the build |
+|---|---|---|
+| OS | Kali Rolling 2026.3 (Debian-based) | `install_deps.sh` targets apt; README covers Debian/Ubuntu/Kali |
+| Python | 3.14.8 | ≥3.10 satisfied; keep code 3.10-compatible (no 3.12+ syntax only) |
+| User | uid 1000, non-root | matches the "never launch GUI as root" rule; polkit path must be built and tested |
+| `fio` | 3.41 | `io_uring` available; `libaio` fallback; `--json` + log-file streaming available |
+| `smartctl` | 7.5 | JSON mode (`-j`) and `--scan-open -j` available |
+| `lsblk`/`findmnt`/`udevadm`/`lsusb`/`pkexec`/`dmesg` | present | no shims needed |
+| `nvme-cli` | **missing** | NVMe health must come from `smartctl -d nvme`; `nvme-cli` is optional enrichment only |
+| PyQt6, pyqtgraph 0.14, matplotlib 3.10, jinja2 3.1 | present | UI/charts ready |
+| `pyudev` | **missing** | hotplug must degrade to `QTimer` polling by default (design it as the baseline, not the emergency path) |
+| `weasyprint` | **missing** | PDF needs a real fallback renderer, not a `try: ... except: raise` stub |
+| pytest | present | unit/guardrail tests runnable immediately |
+
+Phase 0 of the build is fixing the last three rows; the app must still work if they stay broken.
+
+---
+
+## 3. Spec corrections and binding decisions
+
+These are decisions, not questions. Each one exists because the literal brief cannot work as written.
+
+1. **`--ioengine=libio` does not exist.** fio engines are `libaio`, `io_uring`, `posixaio`, `sync`,
+   `psync`. Use `io_uring` when the engine list advertises it (fio 3.41 does), else `libaio`,
+   else `posixaio`; surface the chosen engine in the results so two runs are comparable.
+2. **`--status-interval=1` cannot feed live charts.** fio emits JSON once, at exit; its
+   human-readable status line is not machine-stable. Live plotting reads fio's own per-interval
+   logs instead: `--write_bw_log`, `--write_iops_log`, `--write_lat_log`, `--log_avg_msec=1000`,
+   tailed by a reader thread. The final JSON remains the source of truth for the results table;
+   the logs are display-only. Both are persisted so a chart can be redrawn from history.
+3. **fio does not need root, and must not create root-owned files.** `--direct=1` on a file in a
+   user-writable directory is unprivileged. The helper therefore runs fio as the *invoking* user
+   (`setpriv --reuid "$PKEXEC_UID" --regid ... --clear-groups`), so temp files are owned by the
+   GUI user and cleanup can never fail on permissions. Only `mount`/`umount`/`smartctl`/`dmesg`
+   actually execute as root. This satisfies "all privileged commands go through the helper"
+   without creating a root-artifact trap.
+4. **`smartctl -d sat` first is wrong for NVMe.** Order is: `-d auto` (default, correct for NVMe
+   and native SATA) → if stderr says "Unknown USB bridge" or exit code indicates the device type
+   is wrong, walk an allowlist of bridge types (`sat`, `usbjmicron`, `usbsunplus`, `jmb39x`,
+   `jmb39x-q`, `satajmicron`, `usbasm1352r`, `sntasmedia`, `sntrealtek`) → finally use whatever
+   `smartctl --scan-open -j` reports for that device. The type that worked is recorded and reused.
+5. **Health badges vs. severities.** Findings carry `INFO|WARNING|CRITICAL`; the report/UI badge
+   is the 3-state `HEALTHY (≥80) | CAUTION (50–79) | AT RISK (<50)`. Mapping is one function,
+   used by UI and PDF alike so they can never disagree.
+6. **`--direct=1` + `--time_based` on a small file measures the device's internal cache.** Mitigate:
+   default test file 2 GiB (4 GiB when free space allows), `--invalidate=1`, `--ramp_time=2`, and
+   label read results as "cache-warm" unless the file is ≥ 4× the drive's reported cache size.
+   Never claim a cold-cache number we did not produce.
+7. **WeasyPrint is optional and absent here.** Primary renderer: WeasyPrint + Jinja2. Fallback:
+   `QTextDocument` → `QPdfWriter` (pure Qt, always present). Because Qt's rich-text CSS is a
+   subset, the template is written for the *intersection*: table-based layout, no flex/grid,
+   inline-ish CSS, charts as PNG files referenced by absolute path. Same template feeds both.
+8. **`storage.pi` → `storage.py`.** Typo in the brief's tree.
+9. **One job at a time, globally.** Two concurrent benchmarks on the same host corrupt each
+   other's numbers. `JobRunner` holds a single active-job lock; the Batch Queue is strictly
+   sequential and visually shows position N of M.
+
+---
+
+## 4. Architecture
+
+```
+┌──────────────────────────── user session (uid 1000) ────────────────────────────┐
+│  PyQt6 GUI (src/main.py, src/ui/**)                                             │
+│    │  signals/slots only, zero blocking calls                                   │
+│    ▼                                                                            │
+│  QThread workers (ui/workers.py)  ── wraps ──▶  core services                   │
+│    DiscoveryService · SmartService · BenchmarkService · ReportService           │
+│    JobRunner (single-flight, cancel, batch queue, phase progress)               │
+│    storage.py (SQLite, WAL, ~/.local/share/diskpulse/history.db)                │
+└───────────────┬──────────────────────────────────────────┬──────────────────────┘
+                │ unprivileged subprocess                  │ pkexec
+                ▼                                          ▼
+      fio (as uid 1000, file-based)            /usr/libexec/diskpulse/worker
+                                               (root: mount, umount, smartctl,
+                                                dmesg, optional nvme)
+                                                          │
+                                                          ▼
+                                              kernel: udev, /proc, block layer
+```
+
+**Trust boundary rule:** the helper is a dumb command executor with a closed verb list. It never
+takes a shell string, never evaluates paths from argv without canonicalisation, and never writes
+outside its own temp dir. The GUI never runs as root, and the helper never renders UI.
+
+**Core/UI split:** every core service is importable headless and testable with no Qt event loop.
+Qt lives only in `src/ui/**` and `src/main.py`. That is what makes `--mock` and the pytest suite
+possible.
+
+---
+
+## 5. Package layout
+
+```
+diskpulse-pro/
+├── pyproject.toml                  # src layout, console script `diskpulse-pro`
+├── requirements.txt / requirements-dev.txt
+├── install_deps.sh                 # apt deps + helper install + polkit policy install
+├── polkit/com.diskpulse.worker.policy
+├── README.md
+├── PLAN.md
+├── src/diskpulse/
+│   ├── __init__.py
+│   ├── __main__.py                 # arg parsing: --mock --headless-report --debug
+│   ├── main.py                     # QApplication bootstrap, theme, single-instance guard
+│   ├── core/
+│   │   ├── models.py               # dataclasses + enums (see §6)
+│   │   ├── exec.py                 # safe subprocess wrapper: timeout, env scrub, no shell
+│   │   ├── preflight.py            # binary/polkit/optional-dep checks
+│   │   ├── discovery.py            # lsblk tree + udev + lsusb -t + hotplug
+│   │   ├── privileged_worker.py    # CLI helper (also runnable directly for tests)
+│   │   ├── client.py               # GUI-side pkexec client + JSON protocol
+│   │   ├── benchmark.py            # fio job builder, runner, JSON parser, log tailer, presets
+│   │   ├── smart.py                # smartctl JSON + fallback chain + scoring + selftests + dmesg
+│   │   ├── charts.py               # matplotlib Agg → PNG
+│   │   ├── pdf_report.py           # WeasyPrint → Qt fallback, JSON/CSV export
+│   │   ├── storage.py              # SQLite schema/migrations/queries
+│   │   └── jobs.py                 # JobRunner, batch queue, cancellation
+│   ├── ui/
+│   │   ├── main_window.py
+│   │   ├── workers.py              # QThread wrappers around core services
+│   │   ├── widgets/                # device_sidebar, device_card, health_gauge, smart_table,
+│   │   │                           # live_charts, log_console, compare_view, results_table,
+│   │   │                           # preset_panel, toast
+│   │   └── themes/{dark.qss,light.qss,theme.py}
+│   └── templates/
+│       ├── report.html.j2
+│       └── report_qt.html.j2       # subset-CSS variant if intersection proves too narrow
+└── tests/
+    ├── fixtures/                   # real captured lsblk/smartctl/fio/udev/lsusb payloads
+    ├── test_discovery.py
+    ├── test_smart_scoring.py
+    ├── test_benchmark_parse.py
+    ├── test_guardrails.py
+    ├── test_storage.py
+    └── test_pdf_report.py
+```
+
+---
+
+## 6. Data model and schema
+
+`models.py` (frozen dataclasses, JSON-serialisable, no Qt imports):
+
+- `DeviceInfo` — node, path, type, size, fstype/fsver/label/uuid, mountpoints, tran, rota, rm,
+  model, serial, firmware, `parent_path`, `usb` (`UsbInfo: vid/pid/link_speed_mbps/driver/
+  port_path/sysfs_path`), `smart_capable`, `write_test_allowed`, `block_reason`.
+- `PartitionInfo` — node, path, size, fstype, uuid, mountpoint, `role` (`root|boot|efi|swap|data`),
+  free_bytes, `writable`.
+- `BenchmarkPhase` — preset, name, rw, bs, iodepth, numjobs, runtime, size_bytes, status.
+- `BenchmarkResult` — phase spec + `bw_bytes`, `iops`, `clat_mean_ns`, `clat_p50/p95/p99/p99_9`,
+  `runtime_ms`, `engine`, `warm_cache: bool`, plus `samples: list[Sample]` (t_ms, bw, iops, lat).
+- `SmartAttribute` — id, name, value, worst, threshold, raw, raw_int, `severity`.
+- `SmartReport` — identity (model/serial/wwn/fw/capacity/sector sizes/rpm/pcie gen+lanes/smr),
+  health_passed, temperature (cur/min/max), power_on_hours, power_cycles, load_cycles,
+  nvme dict, attributes, error_log entries, self_test log, `findings: list[Finding]`,
+  `score: int`, `badge: Badge`.
+- `Finding` — id, severity, title, detail, evidence (attr id/value), recommendation key.
+- `RunRecord` — id, device_id, kind (`benchmark|smart|combined`), started_at, finished_at,
+  app_version, host snapshot (kernel, distro, fio/smartctl versions), payload JSON.
+
+SQLite (`PRAGMA user_version` migrations, WAL, `foreign_keys=ON`):
+
+```sql
+devices(id, wwn, serial, model, first_seen, last_seen, last_node)
+runs(id, device_id, kind, started_at, finished_at, app_version, host_json)
+benchmark_phases(id, run_id, preset, name, rw, bs, iodepth, runtime_s, size_bytes,
+                 bw_bytes, iops, clat_mean_ns, clat_p50_ns, clat_p95_ns, clat_p99_ns,
+                 clat_p999_ns, engine, warm_cache)
+benchmark_samples(id, phase_id, t_ms, bw_bytes, iops, lat_ns)
+smart_snapshots(id, run_id, health_passed, score, badge, temp_c, power_on_hours,
+                power_cycles, load_cycles, nvme_json, raw_json)
+smart_attributes(id, snapshot_id, attr_id, name, value, worst, threshold, raw, severity)
+self_tests(id, run_id, type, started_at, status, pct, log_text)
+artifacts(id, run_id, kind, path, created_at)   -- generated PDFs/JSON/CSV
+```
+
+Indices on `(device_id, started_at)` for history and comparison. Comparison works because
+`benchmark_phases` is keyed by workload identity, so two runs diff by `(preset, name)`.
+
+---
+
+## 7. Guardrails (defence in depth)
+
+The write path is the only path that can destroy data, so it is gated at four independent layers,
+and any single layer failing still aborts the job.
+
+1. **Preset/plan layer (`benchmark.py`)** — a write phase is only built for a *mounted, writable
+   partition* whose `role` is `data`. `/`, `/boot`, `/boot/efi`, `[SWAP]`, read-only fs, and
+   anything under `/usr`, `/var` resolution is refused with a typed `UnsafeTargetError` carrying a
+   user-facing reason.
+2. **Pre-flight checks** — `statvfs` free space ≥ `2 × file_size + 256 MiB` margin; target mount
+   resolves via `findmnt -n -o SOURCE --target <mp>` to the *same* device node as the selected
+   partition (compare `os.path.realpath` of both and the partition's `UUID`/`PARTUUID` as a second
+   check); mountpoint must not be `/`; temp dir created with `mkdtemp(prefix=".diskpulse-", dir=mp)`
+   and verified to be on the target by comparing `os.stat(tmp).st_dev` with `os.stat(mp).st_dev`.
+3. **Helper layer (`privileged_worker.py`)** — re-validates target (defence against a compromised
+   GUI), re-runs the findmnt invariant, refuses block-device paths for fio (`^/dev/` rejected),
+   refuses `..`/symlink escapes when creating the temp dir, and holds the `try/finally` cleanup.
+4. **Cleanup layer** — `JobRunner` holds the resource ledger (temp dirs, temp mounts, child PIDs);
+   `finally` + `SIGINT`/`SIGTERM`/`SIGHUP` handlers delete files, unmount only mounts *we* created,
+   and terminate fio process groups (`start_new_session=True` + `killpg`). Cleanup runs on cancel,
+   crash of a worker thread, and normal exit; leftovers from a previous crash are swept at startup
+   by matching the `.diskpulse-` prefix and an embedded run UUID.
+
+Also enforced: no `shell=True` anywhere; every subprocess gets `env` scrubbed to
+`PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LC_ALL=C`, and a timeout; device paths are validated against
+the discovered set before use (no arbitrary `/dev/...` from UI state).
+
+---
+
+## 8. Benchmark engine
+
+**Presets** (all file-based, `--direct=1`, `--group_reporting`, `--output-format=json`,
+`--percentile_list=50:95:99:99.9`, per-phase logs for live charts):
+
+| Preset | Phases | Key flags |
+|---|---|---|
+| Quick Standard | 1M seq write, 1M seq read, 4K rand write, 4K rand read | `--runtime=10 --time_based --iodepth=8` (seq) / `16` (4K), size 1–2 GiB |
+| Fixed Size | user MB (256–8192) × block size, read+write | `--size=<Mb>M`, `--runtime` cap as backstop |
+| Custom Duration | user seconds per phase, 1M + 4K | `--time_based --runtime=<n>` |
+| Multi-Block Sweep | 4K/64K/256K/1M/4M × seq+rand × read+write = 20 phases | 10 s/phase (configurable), fixed 1 GiB file |
+| Mixed Real-World | `--rw=randrw --rwmixread=70` at 4K and 64K | 15 s/phase, latency percentiles |
+
+Defaults chosen to bound total runtime: Quick ≈ 55 s, Sweep ≈ 4 min, Mixed ≈ 40 s, per device.
+
+**Execution model:** one fio process per phase, `--name=dp_<preset>_<rw>_<bs>`; the shared test file
+is created once per partition per run (`--unlink=0`, explicit cleanup) so repeated phases do not
+re-pay allocation. Progress = `phases done / total`, with the tailer supplying within-phase motion.
+
+**Unified metrics:** from `bw_bytes` (fio JSON `bw` is KiB/s — use `bw_bytes`), derive decimal
+MB/s (`/1e6`), MiB/s (`/2^20`), Mbit/s (`×8/1e6`), IOPS, mean `clat` (ms), and `clat_ns.percentile`
+p99. Rounding is display-only; storage keeps raw bytes/ns.
+
+**Validation of results:** if `fio` exits non-zero, JSON is truncated, or `bw_bytes==0` while
+`runtime_ms>0`, the phase is marked `FAILED` with stderr tail — never silently plotted as 0 MB/s.
+
+---
+
+## 9. SMART, self-tests, kernel logs
+
+- **Identity/health** from `smartctl -j -a -d <type> <dev>`, cache device-type resolution per run.
+- **NVMe** path parses `nvme_smart_health_information_log` (percentage_used, data_units_written,
+  media_errors, available_spare, spare_threshold, critical_warning, controller_busy_time).
+- **Error log:** `ata_smart_error_log` summary + `--log=error` entries (LBA, timestamp, type);
+  NVMe `--log=error`. Both rendered as a table, newest first.
+- **Self-tests:** `-t short` / `-t long`; poll `-j -l selftest` every 10 s; show `progress%` and
+  remaining minutes; stop button aborts polling, not the test (documented in UI tooltip).
+- **dmesg:** helper runs `dmesg --time-format iso` (root, or `journalctl -k` if restricted) and the
+  GUI filters by device node, parent disk, and USB `ID_PATH`/`ID_SERIAL`; regex uses word
+  boundaries so `sda` does not match `sdab`.
+- **Scoring rubric** (deterministic, auditable, unit-tested):
+
+| Signal | Deduction | Severity |
+|---|---|---|
+| SMART overall FAILED | −40 | CRITICAL |
+| Reallocated_Sector_Ct > 0 (ID 5) | −15 (×2 if >16) | WARNING→CRITICAL |
+| Reallocated_Event_Count > 0 (196) | −5 | WARNING |
+| Current_Pending_Sector > 0 (197) | −25 | CRITICAL |
+| Offline_Uncorrectable > 0 (198) | −25 | CRITICAL |
+| UDMA_CRC_Error_Count > 0 (199) | −10 | WARNING (cable/enclosure) |
+| G-Sense_Error_Rate high (191, raw > 100) | −5 | INFO/WARNING (shock history) |
+| ATA/NVMe error log non-empty | −10 | WARNING |
+| Temp > 60 °C / > 50 °C | −20 / −8 | CRITICAL / WARNING |
+| NVMe Percentage Used ≥ 90 | −20 | WARNING |
+| NVMe media_errors > 0 | −25 | CRITICAL |
+| NVMe available_spare < threshold | −25 | CRITICAL |
+| Last self-test failed | −30 | CRITICAL |
+
+Score = `clamp(100 − Σdeductions, 0, 100)`; badge per §3.5. Every deduction emits a `Finding`
+with the recommendation key used by the PDF's recommendations section, so the number is always
+explainable in one click.
+
+---
+
+## 10. Reporting and exports
+
+- `pdf_report.py` builds a `ReportContext` (device + smart + results + dmesg + host), renders
+  `report.html.j2`, then: WeasyPrint → PDF; on `ImportError`/`OSError` fall back to
+  `QTextDocument`+`QPdfWriter` using the same context and a subset-CSS template. Success path,
+  renderer used, and any degradation are returned to the UI (not swallowed).
+- Charts: matplotlib `Agg`, 200 dpi PNG, dark-on-white print palette, deterministic sizing
+  (~1600 px wide), embedded by absolute path for both renderers. Generated into the run's artifact
+  dir under `~/.local/share/diskpulse/reports/<run_id>/`.
+- Report sections exactly as briefed: verdict banner + 3 plain-English bullets, hardware/bus
+  telemetry, benchmark table (MB/s, MiB/s, Mbit/s, IOPS, avg lat, p99), charts (seq-vs-rand bars,
+  block-size sweep line, latency distribution), SMART/risk table with colour-coded rows + error
+  log + dmesg, recommendations. Page breaks controlled by `page-break-inside: avoid` on tables.
+- Exports: JSON (full run payload + schema version), CSV (one row per phase, and a SMART attribute
+  CSV). Filenames `diskpulse_<model-slug>_<serial>_<timestamp>.pdf`.
+- Verdict bullets are generated from findings, not templates alone (e.g. CRC-only faults produce
+  "no media damage found; interface errors point at cable/enclosure").
+
+---
+
+## 11. UI
+
+- `QMainWindow` + `QSplitter`: left `DeviceSidebar` (custom `QListView` delegate: transport icon,
+  model, `/dev` node, bus-speed badge, temp, capacity bar, health dot), top `QToolBar`
+  (Run Benchmark, SMART Short, Generate PDF, Compare, Cancel — enabled/disabled by job state),
+  central `QTabWidget` (Overview / Benchmarks / SMART & Health / History & Compare), status bar
+  (active worker, helper/elevation status, clickable "Open report" toast → `xdg-open`).
+- Overview: identity cards, USB topology tree (`lsusb -t`), partition table with roles and
+  writability, quick verdict.
+- Benchmarks: preset combo + per-preset parameter widgets, live pyqtgraph throughput and latency
+  plots fed by tailer batches at ~1 Hz (coalesced, so the GUI can never be flooded), log console
+  (fio stderr + phase transitions), results table.
+- SMART & Health: score gauge, colour-coded attributes table (`WARNING`/`CRITICAL` row tint),
+  self-test progress + log, ATA/NVMe error log, dmesg filtered view.
+- History & Compare: runs table (device, kind, date, score), pick two → side-by-side metric table
+  + overlaid bar/line charts; handles differing workloads by matching on `(preset, name)`.
+- Theming: QSS tokens in `themes/theme.py` (accent, surface, text, severity colours) rendered into
+  dark/light QSS; persisted via `QSettings`. Charts read the same palette.
+- Threading: every core call goes through `ui/workers.py` (`QThread` + worker object, signals
+  `progress/phase/log/result/error/finished`), never a blocking call in a slot. Cancellation is
+  cooperative: `JobRunner.cancel()` sets an event, kills the fio process group, runs cleanup, then
+  emits `finished(cancelled=True)`.
+- `--mock`: fixture-backed `Discovery`, `SmartService`, and a `FakeFio` that replays recorded
+  JSON/log samples with realistic pacing. Whole UI + PDF pipeline runs with zero hardware access;
+  banner in the window and status bar so mock data is never mistaken for real.
+
+---
+
+## 12. Phases and gates
+
+Each phase ends with a runnable check; no phase starts until the previous gate passes.
+
+**Phase 0 — scaffold + preflight (small)**
+Tree above, `pyproject.toml`, `requirements*.txt`, `install_deps.sh`, `preflight.py`
+(binary versions, polkit presence, optional deps), fixtures captured from *this* machine
+(`lsblk`, `smartctl -j -a`, `lsusb -t`, `udevadm`, a real fio JSON).
+*Gate:* `pytest -q` collects cleanly; `python -m diskpulse --preflight` prints a green/red table.
+
+**Phase 1 — models, discovery, SMART (headless)**
+`models.py`, `discovery.py` (lsblk tree, udev enrichment, lsusb -t speed map,
+3.x-on-480M bottleneck warning, `QTimer`-safe snapshot function, optional pyudev hotplug),
+`smart.py` (fallback chain, attributes, NVMe log, scoring, self-test polling, dmesg filter).
+*Gate:* `pytest tests/test_discovery.py tests/test_smart_scoring.py` green, including the rubric
+cases (clean drive = 100/HEALTHY, pending sectors = CRITICAL, CRC-only = CAUTION with interface
+finding). Discovery output on this host matches `lsblk` byte sizes exactly.
+
+**Phase 2 — helper, client, benchmark**
+`privileged_worker.py` (verbs `smart`, `selftest`, `dmesg`, `mount`, `umount`, `run-fio`, `probe`;
+JSON request/response on stdin/stdout; setpriv drop for fio), `client.py` (pkexec invocation,
+timeouts, auth-cancel handling), `benchmark.py` (presets, job builder, runner, JSON parse, log
+tailer), `jobs.py`, `exec.py`.
+*Gate:* `test_guardrails.py` green — write refusal for `/`, `/boot`, `/boot/efi`, swap, ro fs;
+free-space < 2× size; findmnt mismatch; symlink escape; cleanup after SIGTERM leaves no
+`.diskpulse-*` dir and no fio process. Manual loop-device run (`losetup` + ext4, root) proves a
+real benchmark end-to-end with `--direct=1`.
+
+**Phase 3 — storage, charts, PDF**
+`storage.py`, `charts.py`, `pdf_report.py`, templates.
+*Gate:* `test_pdf_report.py` asserts `%PDF` magic, ≥2 pages, no renderer exception, and that
+known finding text appears (extract text with `pdftotext` if available, else `/Type /Page` count);
+`test_storage.py` covers migrate-from-empty, run round-trip, and compare query. Visual check: open
+generated PDF, confirm no clipped tables/charts.
+
+**Phase 4 — UI**
+Main window, sidebar, tabs, workers, themes, toast, mock mode.
+*Gate:* `QT_QPA_PLATFORM=offscreen python -m diskpulse --mock` starts and exits 0;
+`--mock` + "Generate PDF" produces a report; switching devices updates all four tabs; cancel
+mid-benchmark returns the UI to idle with a clean log. Screenshot review of light and dark themes.
+
+**Phase 5 — polish (only if the earlier gates are green)**
+README (Debian/Kali/Ubuntu apt + venv + polkit install + non-root guarantee), `.desktop` file,
+packaging notes, one end-to-end real-hardware pass on this NVMe.
+
+---
+
+## 13. Test plan
+
+- **Parsers:** fixtures from real tools, not hand-written guesses; assert units (bytes vs KiB),
+  null/missing fields (`tran` absent on USB, `mountpoints: []`), multi-mount sources, `lsblk`
+  children nesting.
+- **Guardrails:** table-driven refusal matrix; invariant test fakes `findmnt` returning `/`;
+  symlink-escape test; cleanup tests with a fake child that ignores SIGTERM (escalate to SIGKILL).
+- **Scoring:** one test per rubric row + combination/clamp behaviour.
+- **Storage:** schema migration idempotency; concurrent read while job writes (WAL).
+- **PDF:** both renderers if WeasyPrint gets installed; fallback always tested.
+- **UI smoke:** offscreen, mock only; no interaction tests required by the brief, but a
+  `--mock --selftest-ui` path exercises tab switching for regression safety.
+- **Not tested in CI:** real SMART data, polkit auth, hotplug — documented as manual steps with
+  expected output, because they need hardware/desktop session.
+
+---
+
+## 14. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| pkexec refuses script targets or no polkit agent in session | privileged ops dead | root-owned `#!/bin/sh` wrapper installed to `/usr/libexec/diskpulse/`, policy `exec.path` on it; explicit "no agent" error with `pkexec` diagnostic; read-only features still work |
+| USB bridges expose no SMART | blank health tab | detect, show "SMART unavailable over this bridge", keep benchmark + dmesg; try bridge-type allowlist first |
+| Filesystem without O_DIRECT support (e.g. exFAT via FUSE, some NTFS setups) | fio fails | probe with a 1-phase `--size=8M` smoke job; fall back to `--direct=0` **and label the result buffered/cache-influenced** |
+| `--time_based` small-file reads overstate speed | misleading report | 2–4 GiB default, `--invalidate=1`, "cache-warm" label in table/PDF |
+| Root-owned mount dir blocks unprivileged fio | write phase fails | helper mounts then `chown` the `.diskpulse-*` dir to `PKEXEC_UID`; fio always runs as user |
+| WeasyPrint absent (true here) / Qt fallback CSS limits | degraded report | intersection-only CSS (tables), PNG charts, renderer named in metadata; `install_deps.sh` offers WeasyPrint path |
+| Long sweep on slow USB HDD (20 phases) | users abandon | per-phase progress with ETA, cancel, and a "reduced sweep" toggle (3 block sizes) |
+| dmesg restricted | no kernel evidence | `journalctl -k` fallback through helper, else hide section with explanation |
+
+---
+
+## 15. Definition of done
+
+1. GUI runs as uid 1000 with no `sudo`; every privileged action is attributable to a polkit prompt.
+2. A full run on this NVMe produces: benchmark table with all six units, SMART score with findings,
+   dmesg excerpt, saved SQLite row, PDF with all six required sections, and JSON/CSV exports.
+3. Killing the app mid-write leaves no temp files, no mounts, no orphan fio.
+4. `pytest -q` green; PDF test green; `--mock` UI smoke green offscreen.
+5. README reproduces setup from a clean Kali/Debian/Ubuntu box, including the "do not run as root"
+   warning and the optional-dependency matrix.
+
+---
+
+## 16. Hardening, packaging and release plan (2026-12-19)
+
+### 16.1 Issue sweep and fixes
+- Static pass: `python -m compileall`, shell syntax checks, grep for TODOs, unsafe paths, env overrides.
+- Fix `install_deps.sh` failing on Kali: `policykit-1` has no candidate; install `pkexec` (and keep
+  `policykit-1` only where available). Stop copying `__pycache__`/stale helper modules; install only
+  clean tracked sources and replace stale files.
+- Replace placeholder `vendor_url` in the polkit policy with the GitHub repository URL.
+- Verify all helper, polkit, and desktop paths match the `.deb` layout.
+- Keep the no-sudo GUI rule, helper-only privilege use, and mock/real guardrails intact.
+
+### 16.2 Debian package
+- Build script (`packaging/build_deb.sh`) producing `diskpulse-pro_1.0.0_all.deb` with `dpkg-deb`
+  (no `debhelper` dependency on this host).
+- Package contents:
+  - `/usr/lib/python3/dist-packages/diskpulse/` (app package and templates/themes)
+  - `/usr/bin/diskpulse-pro` and `/usr/bin/diskpulse-worker` console wrappers
+  - `/usr/libexec/diskpulse/worker` root-owned polkit entrypoint
+  - `/usr/share/polkit-1/actions/com.diskpulse.worker.policy`
+  - `/usr/share/applications/diskpulse-pro.desktop` and a scalable icon
+  - `/usr/share/doc/diskpulse-pro/` docs
+- `control` Depends: `python3`, `python3-pyqt6`, `python3-pyqtgraph`, `python3-matplotlib`,
+  `python3-jinja2`, `fio`, `smartmontools`, `util-linux`, `usbutils`, `pkexec`, X11/GL cursor libs.
+  Recommends: `python3-pyudev`, `nvme-cli`, `weasyprint`.
+- `postinst`/`postrm`: desktop database and icon cache updates only.
+
+### 16.3 One-line install
+- Publish `.deb` as a GitHub Release asset on `alphingj/DiskPulse`.
+- One-line install:
+  `curl -fsSL https://github.com/alphingj/DiskPulse/releases/download/v1.0.0/diskpulse-pro_1.0.0_all.deb -o /tmp/diskpulse-pro.deb && sudo apt-get install -y /tmp/diskpulse-pro.deb`
+- Add `packaging/install.sh` that resolves the latest release for a stable raw-URL alternative.
+
+### 16.4 Git and verification
+- `git init -b main` inside `StorageSpikely` (separate from parent `/home/gj` repo); ignore `dist/`,
+  `artifacts/`, build/cache files.
+- Commit and push to `https://github.com/alphingj/DiskPulse.git` (`main`).
+- Re-run `python3 -m pytest -q`, offscreen UI smoke, headless mock report, and `dpkg-deb --info`/`--contents`.
+
+### 16.5 Manual-only risks (documented, not fabricated)
+- Interactive polkit prompt, physical SMART/self-test, USB hot-plug, real-drive benchmark, and
+  WeasyPrint rendering on a host where it loads were not tested.

@@ -1,0 +1,82 @@
+"""DiskPulse Pro command-line and QApplication bootstrap."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from .core.preflight import preflight_text
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(prog="diskpulse-pro", description="Linux storage benchmarks, SMART diagnostics and PDF reports")
+    result.add_argument("--mock", action="store_true", help="Use synthetic devices and fio data; never touch real disks")
+    result.add_argument("--preflight", action="store_true", help="Check required binaries and Python modules, then exit")
+    result.add_argument("--headless-report", action="store_true", help="Generate a mock PDF/JSON/CSV report without opening the GUI")
+    result.add_argument("--selftest-ui", action="store_true", help="Run the offscreen-friendly mock UI smoke journey, then exit")
+    result.add_argument("--output-dir", type=Path, help="Report output directory (headless mode)")
+    result.add_argument("--theme", choices=("dark", "light"), default="dark")
+    result.add_argument("--version", action="version", version="DiskPulse Pro 1.0.0")
+    return result
+
+
+def headless_report(output_dir: Path | None) -> int:
+    from .core.mock import mock_devices, mock_results, mock_smart
+    from .core.models import RunRecord
+    from .core.pdf_report import ReportGenerator
+    run = RunRecord.create(mock_devices()[1], mock_smart(), mock_results() + mock_results("Auto Multi-Block Sweep"))
+    run.dmesg = ["2026-11-29T10:00:00 usb 2-2: reset high-speed USB device"]
+    artifacts = ReportGenerator(output_dir).generate(run)
+    print(json.dumps(artifacts, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    if args.preflight:
+        print(preflight_text())
+        return 0
+    if args.headless_report:
+        return headless_report(args.output_dir)
+    if os.geteuid() == 0:
+        print("DiskPulse Pro must not run as root. Start it as your desktop user; pkexec handles privileged operations.", file=sys.stderr)
+        return 2
+    if args.selftest_ui and os.environ.get("QT_QPA_PLATFORM") is None:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from .ui.main_window import MainWindow
+    from .ui.themes.theme import apply_theme
+    application = QApplication(sys.argv[:1])
+    application.setApplicationName("DiskPulse Pro")
+    application.setOrganizationName("DiskPulse")
+    application.setStyle("Fusion")
+    from PyQt6.QtGui import QIcon
+    icon = QIcon.fromTheme("diskpulse-pro")
+    icon_file = Path(__file__).resolve().parent / "ui" / "icon.svg"
+    if icon.isNull() and icon_file.exists():
+        icon = QIcon(str(icon_file))
+    if not icon.isNull():
+        application.setWindowIcon(icon)
+    apply_theme(application, args.theme == "dark")
+    if args.selftest_ui:
+        with tempfile.TemporaryDirectory(prefix="diskpulse-ui-smoke-") as tempdir:
+            from .core.storage import HistoryStore
+            from .core.pdf_report import ReportGenerator
+            window = MainWindow(mock=True, smoke_test=True,
+                                store=HistoryStore(Path(tempdir) / "history.db"),
+                                report_generator=ReportGenerator(Path(tempdir) / "reports"))
+            window.dark = args.theme == "dark"
+            window.show()
+            code = application.exec()
+            return 1 if window.smoke_failed else code
+    window = MainWindow(mock=args.mock)
+    window.dark = args.theme == "dark"
+    window.show()
+    return application.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

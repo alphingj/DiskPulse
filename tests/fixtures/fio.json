@@ -1,0 +1,14 @@
+{
+  "fio version": "fio-3.41",
+  "timestamp": 1760000000,
+  "jobs": [
+    {
+      "jobname": "dp_quick_seq_write_1m", "error": 0, "eta": 0, "elapsed": 13,
+      "job options": {"rw": "write", "bs": "1024k", "ioengine": "io_uring", "iodepth": "8"},
+      "write": {"io_bytes": 10737418240, "bw_bytes": 104857600, "bw": 102400, "iops": 100.25,
+                "runtime": 10001, "clat_ns": {"mean": 1234567.8, "percentile": {"50.000000": 1000000, "95.000000": 2000000, "99.000000": 3000000, "99.900000": 5000000}}},
+      "read": {"io_bytes": 0, "bw_bytes": 0, "bw": 0, "iops": 0, "runtime": 0, "clat_ns": {"mean": 0}}
+    }
+  ],
+  "disk_util": [{"name": "sdb", "read_ios": 0, "write_ios": 10000, "util": 92.5}]
+}

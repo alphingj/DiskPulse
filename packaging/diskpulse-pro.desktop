@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DiskPulse Pro
+Comment=Safe Linux storage discovery, fio benchmarks, SMART diagnostics and PDF reports
+Exec=diskpulse-pro %F
+Icon=diskpulse-pro
+Terminal=false
+Categories=System;Monitor;
+Keywords=disk;storage;smart;benchmark;fio;nvme;ssd;hdd;
+StartupNotify=true

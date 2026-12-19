@@ -1,0 +1,4 @@
+#!/usr/bin/python3 -I
+from diskpulse.core.privileged_worker import main
+
+raise SystemExit(main())

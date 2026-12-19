@@ -1,0 +1,28 @@
+{
+  "blockdevices": [
+    {
+      "name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "size": "1000204886016",
+      "fstype": null, "fsver": null, "label": null, "uuid": null, "mountpoints": [null],
+      "tran": "nvme", "rota": "0", "rm": "0", "model": "Samsung SSD 980 PRO 1TB",
+      "serial": "S5GXNX0T123456", "rev": "5B2QGXA7",
+      "children": [
+        {"name": "nvme0n1p1", "path": "/dev/nvme0n1p1", "type": "part", "size": "536870912",
+         "fstype": "vfat", "fsver": "FAT32", "label": "EFI", "uuid": "ABCD-1234",
+         "mountpoints": ["/boot/efi"], "tran": null, "rota": "0", "rm": "0", "model": null, "serial": null, "rev": null},
+        {"name": "nvme0n1p2", "path": "/dev/nvme0n1p2", "type": "part", "size": "999466999808",
+         "fstype": "ext4", "fsver": "1.0", "label": "root", "uuid": "root-uuid",
+         "mountpoints": ["/"], "tran": null, "rota": "0", "rm": "0", "model": null, "serial": null, "rev": null}
+      ]
+    },
+    {
+      "name": "sdb", "path": "/dev/sdb", "type": "disk", "size": "2000398934016",
+      "fstype": null, "fsver": null, "label": null, "uuid": null, "mountpoints": [null],
+      "tran": "usb", "rota": "1", "rm": "1", "model": "Portable USB HDD", "serial": "USB12345", "rev": "1019",
+      "children": [
+        {"name": "sdb1", "path": "/dev/sdb1", "type": "part", "size": "2000397795328",
+         "fstype": "ext4", "fsver": "1.0", "label": "Backup", "uuid": "backup-uuid",
+         "mountpoints": ["/media/user/Backup", null], "tran": null, "rota": "1", "rm": "1", "model": null, "serial": null, "rev": null}
+      ]
+    }
+  ]
+}
