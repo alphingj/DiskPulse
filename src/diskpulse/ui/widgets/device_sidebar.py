@@ -80,9 +80,7 @@ class DeviceSidebar(QWidget):
             item.setExpanded(True)
         self.tree.resizeColumnToContents(1)
         if selected_path:
-            matches = self.tree.findItems(selected_path, Qt.MatchFlag.MatchContains | Qt.MatchFlag.MatchRecursive)
-            if matches:
-                self.tree.setCurrentItem(matches[0])
+            self.select_path(selected_path)
         elif self.tree.topLevelItemCount():
             self.tree.setCurrentItem(self.tree.topLevelItem(0))
 
