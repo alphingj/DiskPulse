@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
         self.smoke_failed = False
         self.smoke_cancel_verified = False
         self.smoke_report_verified = False
+        self.smoke_smart_verified = False
         self.client = MockPrivilegedClient() if mock else PrivilegedClient()
         self.discovery = DiscoveryService(mock_devices() if mock else None)
         self.smart_service = SmartService(self.client, mock_smart() if mock else None)
@@ -231,9 +232,18 @@ class MainWindow(QMainWindow):
         buttons.addWidget(long)
         right.addLayout(buttons)
         self.selftest_progress = QProgressBar()
-        right.addWidget(self.selftest_progress)
+        self.selftest_remaining = QLabel("No self-test running")
+        selftest_row = QHBoxLayout()
+        selftest_row.addWidget(self.selftest_progress, 1)
+        selftest_row.addWidget(self.selftest_remaining)
+        right.addLayout(selftest_row)
         top.addLayout(right, 1)
         layout.addLayout(top)
+        layout.addWidget(QLabel("SMART self-test log"))
+        self.selftest_table = QTableWidget(0, 4)
+        self.selftest_table.setHorizontalHeaderLabels(["Date / hours", "Type", "Status", "Remaining"])
+        self.selftest_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.selftest_table, 1)
         layout.addWidget(QLabel("SMART attributes"))
         self.smart_table = SmartTable()
         layout.addWidget(self.smart_table, 2)
@@ -373,11 +383,33 @@ class MainWindow(QMainWindow):
         if self.smoke_test:
             self._show_error(message)
 
+    @staticmethod
+    def _self_test_values(entry: dict) -> tuple[str, str, str, str]:
+        def text(key: str) -> str:
+            value = entry.get(key, "")
+            if isinstance(value, dict):
+                value = value.get("string", value.get("value", ""))
+            return "" if value is None else str(value)
+
+        hours = text("lifetime_hours")
+        date = text("timestamp") or (f"{hours} h" if hours else "—")
+        test_type = text("type") or text("self_test_code") or "—"
+        status = text("status") or text("self_test_result") or "—"
+        remaining = f"{text('remaining_percent')}%" if text("remaining_percent") else "—"
+        return date, test_type, status, remaining
+
     def _show_smart(self, disk: DeviceInfo, report: SmartReport | None) -> None:
         self.health_gauge.set_report(report)
         self.smart_table.set_report(report)
         self.dmesg_view.setPlainText("\n".join(self.kernel_cache.get(disk.path, [])))
         self.error_table.setRowCount(0)
+        self.selftest_table.setRowCount(len(report.self_test_log) if report else 0)
+        if report:
+            for row, entry in enumerate(report.self_test_log):
+                for column, value in enumerate(self._self_test_values(entry)):
+                    self.selftest_table.setItem(row, column, QTableWidgetItem(value))
+            if self.mock and report.self_test_log:
+                self.smoke_smart_verified = True
         if not report:
             self.quick_verdict.setText("Health has not been read yet.")
             return
@@ -477,10 +509,15 @@ class MainWindow(QMainWindow):
             return
         self.smart_service.mock_report = mock_smart(disk.path) if self.mock else None
         self.selftest_progress.setValue(0)
+        self.selftest_remaining.setText("Starting self-test…")
         thread = SelfTestThread(self.smart_service, disk, test_type)
-        thread.progress.connect(self.selftest_progress.setValue)
+        thread.progress.connect(self._selftest_progress)
         thread.result.connect(lambda report, path=disk.path: self._smart_ready(path, report, "\n".join(self.kernel_cache.get(path, []))))
         self._start_heavy(thread, f"SMART {test_type} self-test · {disk.path}")
+
+    def _selftest_progress(self, done_percent: int) -> None:
+        self.selftest_progress.setValue(done_percent)
+        self.selftest_remaining.setText(f"{max(0, 100 - done_percent)}% remaining")
 
     def generate_report(self) -> None:
         if self.active_thread:
@@ -646,6 +683,9 @@ class MainWindow(QMainWindow):
             if not self.smoke_report_verified:
                 self.smoke_failed = True
                 print("UI_SMOKE_ERROR: PDF report did not finish", flush=True)
+            if not self.smoke_smart_verified:
+                self.smoke_failed = True
+                print("UI_SMOKE_ERROR: self-test log did not populate", flush=True)
             if not self.smoke_failed:
                 print("UI_SMOKE_OK", flush=True)
         event.accept()
