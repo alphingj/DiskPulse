@@ -62,7 +62,7 @@ To build the `.deb` yourself (requires `dpkg-deb`, no `debhelper` needed):
 
 The installer provides:
 
-- `fio`, `smartmontools`, `util-linux`, `usbutils`, `nvme-cli`, and polkit (`pkexec`, or
+- `fio`, `smartmontools`, `util-linux`, `usbutils`, and polkit (`pkexec`, or
   `policykit-1` on older releases);
 - Qt runtime libraries and WeasyPrint's Pango/Cairo system libraries;
 - `/usr/libexec/diskpulse/worker`, its Python modules, and `com.diskpulse.worker.policy`.
