@@ -83,8 +83,8 @@ These are decisions, not questions. Each one exists because the literal brief ca
    inline-ish CSS, charts as PNG files referenced by absolute path. Same template feeds both.
 8. **`storage.pi` → `storage.py`.** Typo in the brief's tree.
 9. **One job at a time, globally.** Two concurrent benchmarks on the same host corrupt each
-   other's numbers. `JobRunner` holds a single active-job lock; the Batch Queue is strictly
-   sequential and visually shows position N of M.
+   other's numbers. The UI allows one active worker at a time (`_set_busy` disables job actions)
+   and the batch queue runs strictly sequentially.
 
 ---
 
