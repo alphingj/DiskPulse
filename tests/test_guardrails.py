@@ -258,6 +258,11 @@ def test_partial_interval_line_is_retained_until_complete(tmp_path):
         os.close(fd)
 
 
+def test_helper_rejects_removed_nvme_verb():
+    with pytest.raises(ValueError, match="Unknown helper verb: nvme"):
+        worker.dispatch({"verb": "nvme", "device": "/dev/nvme0n1"})
+
+
 def test_real_fio_runs_only_in_secure_temp_workspace(tmp_path, monkeypatch):
     part = partition(mountpoint=str(tmp_path))
     monkeypatch.setattr(worker, "_request_partition", lambda _request: part)
