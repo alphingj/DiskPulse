@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .core.preflight import preflight_text
+from .core.preflight import preflight_report
 
 
 def parser() -> argparse.ArgumentParser:
@@ -37,8 +37,9 @@ def headless_report(output_dir: Path | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.preflight:
-        print(preflight_text())
-        return 0
+        text, missing = preflight_report()
+        print(text)
+        return 1 if missing else 0
     if args.headless_report:
         return headless_report(args.output_dir)
     if os.geteuid() == 0:
