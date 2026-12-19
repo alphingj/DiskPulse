@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 from diskpulse.core.discovery import enrich_from_udev, parse_lsblk, parse_lsusb_tree, partition_role
