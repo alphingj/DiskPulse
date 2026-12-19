@@ -134,7 +134,35 @@ class HistoryStore:
                     [(cursor.lastrowid, item.id, item.name, item.value, item.worst,
                       item.threshold, item.raw, item.severity.value) for item in smart.attributes],
                 )
+                for entry in smart.self_test_log:
+                    if not isinstance(entry, dict):
+                        continue
+                    connection.execute(
+                        "INSERT INTO self_tests(run_id,type,started_at,status,pct,log_text) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (run.id, self._entry_text(entry, "type", "self_test_code"),
+                         self._entry_text(entry, "timestamp") or None,
+                         self._entry_text(entry, "status", "self_test_result"),
+                         self._entry_int(entry.get("remaining_percent")), json.dumps(entry)),
+                    )
         return run.id
+
+    @staticmethod
+    def _entry_text(entry: dict[str, Any], *keys: str) -> str:
+        for key in keys:
+            value = entry.get(key)
+            if isinstance(value, dict):
+                value = value.get("string", value.get("value"))
+            if value not in (None, ""):
+                return str(value)
+        return ""
+
+    @staticmethod
+    def _entry_int(value: Any) -> int | None:
+        try:
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def add_artifact(self, run_id: str, kind: str, path: str | Path) -> None:
         with self.connect() as connection:
