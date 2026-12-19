@@ -329,22 +329,26 @@ explainable in one click.
   model, `/dev` node, bus-speed badge, temp, capacity bar, health dot), top `QToolBar`
   (Run Benchmark, SMART Short, Generate PDF, Compare, Cancel — enabled/disabled by job state),
   central `QTabWidget` (Overview / Benchmarks / SMART & Health / History & Compare), status bar
-  (active worker, helper/elevation status, clickable "Open report" toast → `xdg-open`).
+  (active worker, helper/elevation status, clickable "Open report" link → `xdg-open`).
 - Overview: identity cards, USB topology tree (`lsusb -t`), partition table with roles and
   writability, quick verdict.
 - Benchmarks: preset combo + per-preset parameter widgets, live pyqtgraph throughput and latency
   plots fed by tailer batches at ~1 Hz (coalesced, so the GUI can never be flooded), log console
   (fio stderr + phase transitions), results table.
 - SMART & Health: score gauge, colour-coded attributes table (`WARNING`/`CRITICAL` row tint),
-  self-test progress + log, ATA/NVMe error log, dmesg filtered view.
+  self-test progress bar + remaining-percent label + self-test log table, ATA/NVMe error log,
+  dmesg filtered view.
 - History & Compare: runs table (device, kind, date, score), pick two → side-by-side metric table
   + overlaid bar/line charts; handles differing workloads by matching on `(preset, name)`.
 - Theming: QSS tokens in `themes/theme.py` (accent, surface, text, severity colours) rendered into
   dark/light QSS; persisted via `QSettings`. Charts read the same palette.
 - Threading: every core call goes through `ui/workers.py` (`QThread` + worker object, signals
   `progress/phase/log/result/error/finished`), never a blocking call in a slot. Cancellation is
-  cooperative: `JobRunner.cancel()` sets an event, kills the fio process group, runs cleanup, then
-  emits `finished(cancelled=True)`.
+  cooperative: the active worker gets `cancelled = True`, `benchmark.cancel()` and `client.cancel()`
+  stop the fio process group and run cleanup, then the worker returns to idle.
+- Deferred/not shipped in 1.0.1: single-instance guard, `--debug` flag, and separate toast /
+  `device_card` / `preset_panel` widget classes (the status-bar report link and in-window
+  controls cover those roles).
 - `--mock`: fixture-backed `Discovery`, `SmartService`, and a `FakeFio` that replays recorded
   JSON/log samples with realistic pacing. Whole UI + PDF pipeline runs with zero hardware access;
   banner in the window and status bar so mock data is never mistaken for real.
