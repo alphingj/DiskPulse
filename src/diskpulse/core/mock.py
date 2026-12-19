@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from typing import Any, Callable
 
 from .models import (
-    Badge, BenchmarkPhase, BenchmarkResult, DeviceInfo, Sample, SmartAttribute,
+    BenchmarkPhase, BenchmarkResult, DeviceInfo, Sample, SmartAttribute,
     SmartReport, UsbInfo,
 )
 from .smart import score_smart
