@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from diskpulse.core.discovery import enrich_from_udev, parse_lsblk, parse_lsusb_tree, partition_role
+import pytest
+
+from diskpulse.core.discovery import (
+    _usb3_capable, enrich_from_udev, parse_lsblk, parse_lsusb_tree, partition_role,
+)
 from diskpulse.core.smart import filter_dmesg, parse_smartctl
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -31,6 +35,15 @@ def test_usb_topology_and_udev_enrichment_detects_usb3_on_usb2_port():
     assert disk.usb.link_speed_mbps == 480
     assert disk.usb.driver == "uas"
     assert disk.usb.bottleneck is True
+
+
+@pytest.mark.parametrize("version,expected", [
+    ("3.0", True), ("3.20", True), ("03.00", True), ("0300", True),
+    ("0x0300", True), ("300", True), ("2.0", False), ("02.00", False),
+    ("0x0200", False), ("", False), ("bogus", False),
+])
+def test_usb3_version_parsing_handles_decimal_and_bcd(version, expected):
+    assert _usb3_capable({"ID_USB_VERSION": version}) is expected
 
 
 def test_unmounted_esp_xbootldr_and_system_mounts_are_never_data():
