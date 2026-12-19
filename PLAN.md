@@ -425,7 +425,7 @@ packaging notes, one end-to-end real-hardware pass on this NVMe.
 |---|---|---|
 | pkexec refuses script targets or no polkit agent in session | privileged ops dead | root-owned `#!/bin/sh` wrapper installed to `/usr/libexec/diskpulse/`, policy `exec.path` on it; explicit "no agent" error with `pkexec` diagnostic; read-only features still work |
 | USB bridges expose no SMART | blank health tab | detect, show "SMART unavailable over this bridge", keep benchmark + dmesg; try bridge-type allowlist first |
-| Filesystem without O_DIRECT support (e.g. exFAT via FUSE, some NTFS setups) | fio fails | probe with a 1-phase `--size=8M` smoke job; fall back to `--direct=0` **and label the result buffered/cache-influenced** |
+| Filesystem without O_DIRECT support (e.g. exFAT via FUSE, some NTFS setups) | fio fails | fail closed with a clear error; never fall back to `--direct=0`, because buffered results would violate the direct-I/O guarantee |
 | `--time_based` small-file reads overstate speed | misleading report | 2–4 GiB default, `--invalidate=1`, "cache-warm" label in table/PDF |
 | Root-owned mount dir blocks unprivileged fio | write phase fails | helper mounts then `chown` the `.diskpulse-*` dir to `PKEXEC_UID`; fio always runs as user |
 | WeasyPrint absent (true here) / Qt fallback CSS limits | degraded report | intersection-only CSS (tables), PNG charts, renderer named in metadata; `install_deps.sh` offers WeasyPrint path |
