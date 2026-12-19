@@ -484,3 +484,58 @@ packaging notes, one end-to-end real-hardware pass on this NVMe.
 ### 16.5 Manual-only risks (documented, not fabricated)
 - Interactive polkit prompt, physical SMART/self-test, USB hot-plug, real-drive benchmark, and
   WeasyPrint rendering on a host where it loads were not tested.
+
+---
+
+## 17. Remaining issue audit and fix plan (2026-12-19)
+
+Audit after release v1.0.0. Findings below are real gaps in the current tree,
+not new features. Status: **planned, not fixed yet**.
+
+### 17.1 Found issues
+
+| # | Priority | Area | Issue | Evidence |
+|---|---|---|---|---|
+| 1 | P1 bug | `install_deps.sh` | Helper refresh deletes `/usr/libexec/diskpulse/diskpulse/core` with `find -delete`, then copies `core/*.py` into a directory that no longer exists. Source install fails. | lines 29–35 of `install_deps.sh`; `find -mindepth 1 -delete` removes `core/` |
+| 2 | P1 security | `privileged_worker.py` | Dead privileged verb `nvme` (`_nvme`, `NVME_BIN`) is unreachable from `PrivilegedClient` and untested, needlessly widening the root helper surface. `nvme-cli` is not actually used; NVMe health already comes from `smartctl`. | grep: only `dispatch` calls `_nvme`; no client method |
+| 3 | P2 UI | `main_window.py` / `device_sidebar.py` | Self-test progress has no log/remaining-minutes table; `SmartReport.self_test_log` is parsed and scored but never displayed. | PLAN §9/§11 promise self-test log + progress |
+| 4 | P2 bug | `device_sidebar.py` | Selection restore uses substring `findItems(..., MatchContains | MatchRecursive)`. `/dev/sda` can match `/dev/sda1`, selecting the wrong item. | `set_devices()` vs `select_path()` exact lookup |
+| 5 | P2 bug | `preflight.py` / `main.py` | Missing required Python modules (`PyQt6`, `pyqtgraph`, `matplotlib`, `jinja2`) print as `OPTIONAL`; `--preflight` exits 0 even when required binaries/modules are absent. | `preflight_text()` marks every Python module optional; `main()` always returns 0 |
+| 6 | P2 bug | `discovery.py` | `_usb3_capable("3.0")` returns `False` because it concatenates digits (`30 < 300`). | direct check: `3.0 False`, `3.00 True` |
+| 7 | P3 lint | multiple | Ruff F/E9/B reports 9 issues: unused imports (`threading`, `Path`, `time`, `Badge`, `platform`, test `json`/`time`), unused `resolved_mount`, `zip()` without `strict=`. | `ruff check --select F,E9,B` |
+| 8 | P3 dead code | `core/jobs.py` | `JobRunner` is unused; the UI uses `QThread` classes plus `BatchThread` directly. | grep: only `jobs.py` references it |
+| 9 | P3 docs drift | PLAN/README | PLAN §5 promises `--debug`, single-instance guard, `report_qt.html.j2`, toast/device_card/preset_panel widgets; PLAN §14 promises `--direct=0` fallback while README promises fail-closed direct I/O; §9/§11 wording names `JobRunner` cancellation. | PLAN §5, §9, §11, §14 vs code/README |
+| 10 | P3 tests | tests | No coverage for `--preflight` required/optional logic, USB version parsing, exact sidebar selection, self-test display, installer layout, or built `.deb` contents. | test list |
+
+Manual-only items remain unchanged: interactive polkit prompt, physical SMART/self-tests,
+USB hot-plug, real-drive benchmark, and WeasyPrint on a host where it loads.
+
+### 17.2 Fix plan
+
+1. **Installer (`P1`)**: recreate `.../diskpulse/core` after cleaning (or delete only files,
+   keep directories), remove the duplicate `discovery.py` copy, keep `-I` root helper launcher.
+   Add `sh -n` plus a stubbed-`sudo` temp-root layout test.
+2. **Helper surface (`P1`)**: remove `_nvme`, `NVME_BIN`, `nvme` dispatch branch, `nvme-cli`
+   from apt/package dependencies/preflight optional list and README wording. Keep NVMe health on
+   `smartctl -j -a` (already parses `nvme_smart_health_information_log`). Add test that unknown verb
+   `nvme` is rejected and that built `.deb` extracts the worker + policy + module tree intact.
+3. **Self-test UI (`P2`)**: add a compact self-test log table (date/type/status/remaining) to the
+   SMART tab, filled from `report.self_test_log`; show remaining-percent text beside the progress
+   bar; keep cancellation semantics (abort poll, not drive test). Extend offscreen smoke to assert
+   table populated in mock mode.
+4. **Sidebar selection (`P2`)**: replace substring restore with exact `select_path()` lookup by
+   `device.path`; add regression test with `/dev/sda` + `/dev/sda1`.
+5. **Preflight (`P2`)**: split required Python modules (`PyQt6`, `pyqtgraph`, `matplotlib`,
+   `jinja2`) from optional (`pyudev`, `weasyprint`); return nonzero from `--preflight` when any
+   required binary or module is missing, while still printing the full table. Add test.
+6. **USB version (`P2`)**: parse USB version as major.minor or BCD hex; treat `3.0`, `3.20`,
+   `0300`, `0x0300` as USB 3.x. Add parameterized test.
+7. **Static cleanup (`P3`)**: remove unused imports/`resolved_mount`; use `strict=True` ZIP pairing;
+   make `ruff check --select F,E9,B src tests` clean.
+8. **Dead code/docs (`P3`)**: delete unused `jobs.py`; reconcile PLAN §5/§9/§11/§14 and README with
+   the implemented fail-closed direct-I/O behavior and actual widget/module names. Record deferred
+   items explicitly (single-instance guard, `--debug`, toast) as future, not shipped.
+9. **Verification**: run `python3 -m pytest -q`, `ruff check --select F,E9,B src tests`, offscreen
+   `--mock --selftest-ui`, headless mock report, `packaging/build_deb.sh`, `dpkg-deb --contents`,
+   and extract/import smoke. Bump version to **1.0.1**, commit/push, publish replacement release
+   asset so the one-line install gets the fixes (v1.0.0 remains historical).
