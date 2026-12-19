@@ -273,8 +273,9 @@ p99. Rounding is display-only; storage keeps raw bytes/ns.
   media_errors, available_spare, spare_threshold, critical_warning, controller_busy_time).
 - **Error log:** `ata_smart_error_log` summary + `--log=error` entries (LBA, timestamp, type);
   NVMe `--log=error`. Both rendered as a table, newest first.
-- **Self-tests:** `-t short` / `-t long`; poll `-j -l selftest` every 10 s; show `progress%` and
-  remaining minutes; stop button aborts polling, not the test (documented in UI tooltip).
+- **Self-tests:** `-t short` / `-t long`; poll `-j -l selftest` every 10 s; show `progress%` plus
+  remaining-percent text and the parsed self-test log table (date/type/status/remaining); stop
+  button aborts polling, not the test (documented in UI tooltip).
 - **dmesg:** helper runs `dmesg --time-format iso` (root, or `journalctl -k` if restricted) and the
   GUI filters by device node, parent disk, and USB `ID_PATH`/`ID_SERIAL`; regex uses word
   boundaries so `sda` does not match `sdab`.
