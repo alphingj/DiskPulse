@@ -26,9 +26,10 @@ DEPENDENCIES = (
     Dependency("SMARTmontools", "smartctl", True),
     Dependency("util-linux", "findmnt", True),
     Dependency("usbutils", "lsusb", False),
-    Dependency("NVMe CLI", "nvme", False),
     Dependency("Polkit", "pkexec", True),
 )
+PYTHON_REQUIRED = ("PyQt6", "pyqtgraph", "matplotlib", "jinja2")
+PYTHON_OPTIONAL = ("pyudev", "weasyprint")
 
 
 def check_dependencies() -> list[Dependency]:
@@ -51,7 +52,7 @@ def check_dependencies() -> list[Dependency]:
 
 def python_dependencies() -> dict[str, bool]:
     available = {}
-    for name in ("PyQt6", "pyqtgraph", "matplotlib", "jinja2", "pyudev", "weasyprint"):
+    for name in (*PYTHON_REQUIRED, *PYTHON_OPTIONAL):
         try:
             importlib.import_module(name)
             available[name] = True
@@ -60,11 +61,22 @@ def python_dependencies() -> dict[str, bool]:
     return available
 
 
-def preflight_text() -> str:
-    lines = []
+def preflight_report() -> tuple[str, list[str]]:
+    lines: list[str] = []
+    missing: list[str] = []
     for item in check_dependencies():
         state = "OK" if item.available else ("MISSING" if item.required else "OPTIONAL")
         lines.append(f"{state:8} {item.name:16} {item.version or item.path or 'not found'}")
+        if item.required and not item.available:
+            missing.append(item.name)
     for name, available in python_dependencies().items():
-        lines.append(f"{'OK' if available else 'OPTIONAL':8} {name:16} Python module")
-    return "\n".join(lines)
+        required = name in PYTHON_REQUIRED
+        state = "OK" if available else ("MISSING" if required else "OPTIONAL")
+        lines.append(f"{state:8} {name:16} Python module")
+        if required and not available:
+            missing.append(name)
+    return "\n".join(lines), missing
+
+
+def preflight_text() -> str:
+    return preflight_report()[0]
