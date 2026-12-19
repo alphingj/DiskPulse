@@ -38,6 +38,7 @@ from diskpulse.core.privileged_worker import main
 raise SystemExit(main())
 EOF
 sudo chmod 0755 /usr/libexec/diskpulse/worker
+sudo install -d -m 0755 /usr/share/polkit-1/actions
 sudo install -m 0644 "$ROOT/polkit/com.diskpulse.worker.policy" /usr/share/polkit-1/actions/com.diskpulse.worker.policy
 
 echo "Dependencies and polkit helper installed. Create a venv and install requirements.txt next."
