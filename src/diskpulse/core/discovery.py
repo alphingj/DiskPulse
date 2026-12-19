@@ -4,8 +4,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import threading
-from pathlib import Path
 from typing import Any, Callable
 
 from .exec import run_command
@@ -124,15 +122,20 @@ def parse_lsusb_tree(text: str) -> list[dict[str, Any]]:
 
 
 def _usb3_capable(props: dict[str, str]) -> bool:
-    version = props.get("ID_USB_VERSION", "") or props.get("bcdUSB", "")
+    version = (props.get("ID_USB_VERSION", "") or props.get("bcdUSB", "")).strip()
+    if not version:
+        return False
     try:
-        return int(version.replace(".", "")) >= 300
-    except ValueError:
-        # bcdUSB is commonly exposed as hexadecimal, for example 0x0300.
-        try:
+        if version.lower().startswith("0x"):
             return int(version, 16) >= 0x0300
-        except ValueError:
-            return False
+        if "." in version:
+            major = version.partition(".")[0]
+            return int(major) >= 3
+        if len(version) == 1:
+            return int(version) >= 3
+        return int(version) >= 300
+    except ValueError:
+        return False
 
 
 def enrich_from_udev(device: DeviceInfo, props: dict[str, str],
