@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed-verb polkit helper. stdin/stdout carry newline-delimited JSON only.
 
-Only mount, umount, smartctl, nvme and dmesg retain root privileges. fio is
+Only mount, umount, smartctl and dmesg retain root privileges. fio is
 always launched through setpriv as PKEXEC_UID and only targets a helper-created
 regular file on a verified mounted partition.
 """
@@ -27,7 +27,6 @@ from .models import BenchmarkPhase, DeviceInfo
 
 FIO_BIN = shutil.which("fio") or "/usr/bin/fio"
 SMARTCTL_BIN = shutil.which("smartctl") or "/usr/sbin/smartctl"
-NVME_BIN = shutil.which("nvme") or "/usr/sbin/nvme"
 CLAIM_DIR = Path("/run/diskpulse")
 WORK_FILES = ("benchmark.bin", "live_bw.1.log", "live_iops.1.log", "live_lat.1.log",
               "live_clat.1.log", "live_slat.1.log")
@@ -220,14 +219,6 @@ def _dmesg() -> str:
     if journal.returncode:
         raise CommandError(result.stderr.strip() or journal.stderr.strip() or "Kernel logs are restricted")
     return journal.stdout
-
-
-def _nvme(request: dict[str, Any]) -> dict[str, Any]:
-    device = _validated_device(str(request.get("device", "")))
-    if not Path(NVME_BIN).exists():
-        raise FileNotFoundError("nvme-cli is not installed")
-    result = run_command([NVME_BIN, "smart-log", "-o", "json", device], timeout=30)
-    return json.loads(result.stdout)
 
 
 def _mount(request: dict[str, Any]) -> dict[str, Any]:
@@ -442,8 +433,6 @@ def dispatch(request: dict[str, Any]) -> dict[str, Any]:
         return _selftest(request)
     if verb == "dmesg":
         return {"text": _dmesg()}
-    if verb == "nvme":
-        return _nvme(request)
     if verb == "mount":
         return _mount(request)
     if verb == "umount":
