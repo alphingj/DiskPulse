@@ -550,7 +550,9 @@ USB hot-plug, real-drive benchmark, and WeasyPrint on a host where it loads.
   `XAUTHORITY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, session type/desktop) when invoking
   `pkexec`, validate the helper path before launch, and report distinct messages for dismissed
   authentication, missing agent, unauthorized action and missing helper. Preflight also checks the
-  installed helper and polkit policy.
+  installed helper and polkit policy. The policy allows `auth_admin_keep` for any/inactive/active
+  sessions so inactive or remote sessions can still authenticate, and SMART no longer retries all
+  bridge types after a polkit authorization failure.
 - `--verbose` / `-v` streams startup arguments, discovery, pkexec requests/responses, subprocess
   output, SMART reads, benchmark phases, worker lifecycle, history writes and report paths to the
   terminal.
