@@ -4,7 +4,8 @@ import sys
 import pytest
 
 from diskpulse.core.client import PrivilegedClient, pkexec_env
-from diskpulse.core.exec import CommandError
+from diskpulse.core.exec import CommandError, PolkitError
+from diskpulse.core.smart import SmartService
 
 
 def test_client_reap_escalates_and_clears_process_handle():
@@ -81,3 +82,18 @@ def test_client_passes_session_env_to_pkexec(tmp_path, monkeypatch):
     monkeypatch.setattr("diskpulse.core.client.subprocess.run", fake_run)
     assert client.probe() == {"version": 1}
     assert captured["env"]["DISPLAY"] == ":7"
+
+
+def test_smart_service_does_not_retry_polkit_errors():
+    class Client:
+        calls = 0
+
+        def smart(self, _device, _args):
+            self.calls += 1
+            raise PolkitError("Polkit authorization failed")
+
+    client = Client()
+    service = SmartService(client)
+    with pytest.raises(PolkitError, match="Polkit authorization failed"):
+        service.read("/dev/sdb")
+    assert client.calls == 1
