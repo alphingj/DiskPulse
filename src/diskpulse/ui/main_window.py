@@ -72,6 +72,7 @@ class MainWindow(QMainWindow):
         self._discovery_thread = None
         self.settings = QSettings("DiskPulse", "DiskPulse Pro")
         self.dark = self.settings.value("darkTheme", True, type=bool)
+        self.expert_mode = self.settings.value("expertMode", True, type=bool)
         self.setWindowTitle("DiskPulse Pro" + (" — MOCK MODE" if mock else ""))
         self.resize(1480, 940)
         self.setMinimumSize(1180, 760)
@@ -98,6 +99,7 @@ class MainWindow(QMainWindow):
         self.health_gauge.set_dark(self.dark)
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
+        self._apply_mode()
         self.refresh_devices()
         if smoke_test:
             QTimer.singleShot(400, self._smoke_start)
@@ -231,6 +233,10 @@ class MainWindow(QMainWindow):
         self.report_link.setObjectName("reportLink")
         self.report_link.setVisible(False)
         self.report_link.linkActivated.connect(self.open_report)
+        self.mode_button = QPushButton("Beginner Mode" if self.expert_mode else "Expert Mode")
+        self.mode_button.setObjectName("ghostButton")
+        self.mode_button.clicked.connect(self.toggle_mode)
+        status.addPermanentWidget(self.mode_button)
         status.addPermanentWidget(self.hotplug_status)
         status.addPermanentWidget(self.helper_status)
         status.addPermanentWidget(self.report_link)
@@ -1051,6 +1057,17 @@ class MainWindow(QMainWindow):
             print(f"UI_SMOKE_ERROR: {message}", flush=True)
         else:
             QMessageBox.critical(self, "DiskPulse Pro", message)
+
+    def _apply_mode(self) -> None:
+        for widget in (self.smart_table, self.error_table, self.dmesg_view, self.log_console):
+            widget.setVisible(self.expert_mode)
+        self.mode_button.setText("Beginner Mode" if self.expert_mode else "Expert Mode")
+
+    def toggle_mode(self) -> None:
+        self.expert_mode = not self.expert_mode
+        self.settings.setValue("expertMode", self.expert_mode)
+        self._apply_mode()
+        vlog(f"expert_mode={self.expert_mode}", prefix="ui")
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
