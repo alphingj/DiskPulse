@@ -22,6 +22,10 @@ class CommandError(RuntimeError):
         self.stderr = stderr
 
 
+class PolkitError(CommandError):
+    """Privileged launch or polkit authorization failure; do not retry."""
+
+
 @dataclass
 class CommandResult:
     args: list[str]
