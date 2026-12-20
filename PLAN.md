@@ -542,3 +542,20 @@ USB hot-plug, real-drive benchmark, and WeasyPrint on a host where it loads.
    `--mock --selftest-ui`, headless mock report, `packaging/build_deb.sh`, `dpkg-deb --contents`,
    and extract/import smoke. Bump version to **1.0.1**, commit/push, publish replacement release
    asset so the one-line install gets the fixes (v1.0.0 remains historical).
+
+### 17.3 Completion notes (v1.0.1)
+
+- All ten findings above are fixed and covered by tests.
+- Polkit failures now preserve the desktop session environment (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XAUTHORITY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, session type/desktop) when invoking
+  `pkexec`, validate the helper path before launch, and report distinct messages for dismissed
+  authentication, missing agent, unauthorized action and missing helper. Preflight also checks the
+  installed helper and polkit policy.
+- `--verbose` / `-v` streams startup arguments, discovery, pkexec requests/responses, subprocess
+  output, SMART reads, benchmark phases, worker lifecycle, history writes and report paths to the
+  terminal.
+- The PyQt6 frontend was rebuilt with a branded header, card-based overview, metric tiles,
+  redesigned sidebar with selection summary, scrollable workspace tabs, restyled charts, tables,
+  gauge and dark/light themes.
+- Deferred items remain explicitly out of scope: single-instance guard, `--debug`, separate toast
+  widget, and `report_qt.html.j2`.
