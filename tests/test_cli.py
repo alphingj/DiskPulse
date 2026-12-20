@@ -38,3 +38,19 @@ def test_scan_cli_json_and_exit_code(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "/dev/sdb" in captured.out
     assert "WARNING" in captured.out
+
+
+def test_monitor_print_systemd(capsys):
+    assert app_main.main(["monitor", "--print-systemd"]) == 0
+    captured = capsys.readouterr()
+    assert "diskpulse-pro monitor --once" in captured.out
+    assert "OnCalendar=daily" in captured.out
+
+
+def test_read_scan_cli_json(tmp_path, capsys):
+    target = tmp_path / "sample.bin"
+    target.write_bytes(b"x" * 8192)
+    assert app_main.main(["read-scan", str(target), "--json", "--chunk-bytes", "4096"]) == 0
+    captured = capsys.readouterr()
+    assert '"bytes_read": 8192' in captured.out
+    assert '"read_only": true' in captured.out
