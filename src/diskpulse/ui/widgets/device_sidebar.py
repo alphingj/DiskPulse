@@ -32,6 +32,7 @@ class DeviceSidebar(QWidget):
         self.tree.setHeaderHidden(True)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.tree.header().setStretchLastSection(False)
         self.tree.setColumnWidth(1, 96)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -158,7 +159,7 @@ class DeviceSidebar(QWidget):
                 self._apply_item_colors(child_item, child)
                 item.addChild(child_item)
             item.setExpanded(True)
-        self.tree.resizeColumnToContents(1)
+        self.tree.setColumnWidth(1, 96)
         if selected_path:
             self.select_path(selected_path)
         elif self.tree.topLevelItemCount():
