@@ -210,6 +210,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._benchmark_tab(), "Benchmarks")
         self.tabs.addTab(self._smart_tab(), "SMART and Health")
         self.tabs.addTab(self._history_tab(), "History and Compare")
+        self.tabs.addTab(self._fleet_tab(), "Fleet")
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setObjectName("mainSplitter")
         splitter.setChildrenCollapsible(False)
@@ -551,6 +552,56 @@ class MainWindow(QMainWindow):
         layout.addWidget(compare_card, 2)
         return page
 
+    def _fleet_tab(self) -> QWidget:
+        page, layout = self._scroll_tab()
+        card = Card("Fleet overview", "All discovered drives with health, age, last scan and trend.")
+        self.fleet_table = QTableWidget(0, 8)
+        self.fleet_table.setHorizontalHeaderLabels(
+            ["Device", "Model", "Serial", "Health", "Score", "Temp", "Last scan", "Trend"]
+        )
+        self.fleet_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.fleet_table.verticalHeader().setVisible(False)
+        self.fleet_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.fleet_table.setAlternatingRowColors(True)
+        self.fleet_table.setMinimumHeight(360)
+        card.addWidget(self.fleet_table, 1)
+        layout.addWidget(card, 1)
+        return page
+
+    def refresh_fleet(self) -> None:
+        if not hasattr(self, "fleet_table"):
+            return
+        self.fleet_table.setRowCount(len(self.devices))
+        for row, disk in enumerate(self.devices):
+            report = self.smart_cache.get(disk.path)
+            trend = "—"
+            last_scan = "—"
+            if disk.serial:
+                try:
+                    history = self.store.smart_history(disk.serial)
+                except Exception:
+                    history = []
+                if history:
+                    last_scan = str(history[-1].get("started_at", ""))[:19]
+                    if len(history) >= 2:
+                        old_score = history[-2].get("score")
+                        new_score = history[-1].get("score")
+                        if old_score is not None and new_score is not None:
+                            trend = "up" if new_score > old_score else "down" if new_score < old_score else "stable"
+            values = [
+                disk.path,
+                disk.model,
+                disk.serial or "—",
+                report.badge.value if report else "Not read",
+                str(report.score) if report else "—",
+                f"{report.temperature}°C" if report and report.temperature is not None else "—",
+                last_scan,
+                trend,
+            ]
+            for column, value in enumerate(values):
+                self.fleet_table.setItem(row, column, QTableWidgetItem(value))
+        self.fleet_table.resizeRowsToContents()
+
     def _preset_changed(self, preset: str) -> None:
         hints = {
             "Quick Standard": "Four short phases: sequential write/read at 1 MiB and random write/read at 4 KiB.",
@@ -586,6 +637,7 @@ class MainWindow(QMainWindow):
         self._set_status(f"{len(devices)} devices · ready", "ok")
         vlog(f"devices ready count={len(devices)}", prefix="ui")
         self.refresh_history()
+        self.refresh_fleet()
 
     def selected_disk(self) -> DeviceInfo | None:
         selected = self.sidebar.selected_device()
@@ -689,6 +741,7 @@ class MainWindow(QMainWindow):
         state = "ok" if report.badge.value == "HEALTHY" else "busy" if report.badge.value == "CAUTION" else "error"
         self._set_status(f"SMART ready · {report.badge.value} · {report.score}/100", state)
         vlog(f"SMART ready {path} score={report.score} badge={report.badge.value}", prefix="ui")
+        self.refresh_fleet()
         self._start_pending_smart()
 
     def _start_pending_smart(self) -> None:
@@ -995,6 +1048,7 @@ class MainWindow(QMainWindow):
         elif len(rows) > 1:
             self.run_b.setCurrentIndex(1)
         self.history_table.resizeRowsToContents()
+        self.refresh_fleet()
 
     def compare_runs(self) -> None:
         first, second = self.run_a.currentData(), self.run_b.currentData()
