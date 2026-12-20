@@ -25,7 +25,7 @@ fi
 URL=$($FETCH "$API" | grep -o 'https://[^"]*\.deb' | head -1 || true)
 if [ -z "$URL" ]; then
     BASE="https://github.com/$REPO/releases/latest/download"
-    URL="$BASE/diskpulse-pro_1.0.0_all.deb"
+    URL="$BASE/diskpulse-pro_1.0.1_all.deb"
 fi
 
 echo "Downloading $URL"
