@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import Any, Callable
 
 from .exec import SAFE_ENV, CommandError
+from .log import vlog
 from .models import DeviceInfo, Sample
 
 # pkexec must see the desktop session so polkit can find the user's
@@ -81,17 +82,23 @@ class PrivilegedClient:
 
     def _call(self, request: dict[str, Any], timeout: int = 90) -> Any:
         self._check_launch()
+        vlog(f"pkexec {self.pkexec} {self.helper} request={json.dumps(request)}", prefix="pkexec")
         try:
             result = subprocess.run(
                 [self.pkexec, self.helper], input=json.dumps(request), text=True,
                 capture_output=True, timeout=timeout, env=pkexec_env(), shell=False,
             )
         except subprocess.TimeoutExpired as exc:
+            vlog("pkexec timed out", prefix="pkexec")
             raise CommandError("Privileged helper timed out") from exc
         except FileNotFoundError as exc:
             raise CommandError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
         except OSError as exc:
             raise CommandError(f"Unable to launch pkexec: {exc}") from exc
+        vlog(
+            f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
+            prefix="pkexec",
+        )
         if result.returncode in (126, 127):
             raise self._pkexec_error(result.returncode, result.stderr, result.stdout)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
@@ -183,6 +190,7 @@ class PrivilegedClient:
             "engine": engine,
         }
         with tempfile.TemporaryFile(mode="w+") as stderr_file:
+            vlog(f"pkexec fio request={json.dumps(request)}", prefix="pkexec")
             try:
                 process = subprocess.Popen(
                     [self.pkexec, self.helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -209,6 +217,7 @@ class PrivilegedClient:
                     ready, _, _ = select.select([process.stdout], [], [], 0.2)
                     line = process.stdout.readline() if ready else ""
                     if line:
+                        vlog(f"event={line.strip()}", prefix="fio")
                         event = json.loads(line)
                         if "event" in event:
                             sample = Sample(**event["sample"])
@@ -227,12 +236,18 @@ class PrivilegedClient:
             if final is None:
                 stderr_file.seek(0)
                 stderr_text = stderr_file.read().strip()
+                vlog(f"fio helper stopped exit={returncode} stderr={stderr_text!r}", prefix="fio")
                 if returncode in (126, 127):
                     raise self._pkexec_error(returncode, stderr_text)
                 raise CommandError(stderr_text or "Privileged fio helper stopped", returncode)
             if not final.get("ok"):
+                vlog(f"fio helper error={final.get('error')!r}", prefix="fio")
                 raise CommandError(final.get("error", "fio helper failed"), returncode)
             result = final["result"]
+            vlog(
+                f"fio finished engine={result.get('engine')} samples={len(result.get('samples', []))}",
+                prefix="fio",
+            )
             # Use the helper's complete logs rather than potentially duplicated stream events.
             result["samples"] = result.get("samples", samples)
             return result
