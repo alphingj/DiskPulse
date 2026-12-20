@@ -6,6 +6,7 @@ import re
 import time
 from typing import Any, Callable
 
+from .log import vlog
 from .models import (
     Badge, ErrorLogEntry, Finding, Severity, SmartAttribute, SmartReport,
 )
@@ -241,6 +242,7 @@ class SmartService:
 
     def read(self, device_path: str) -> SmartReport:
         if self.mock_report is not None:
+            vlog(f"mock SMART read for {device_path}", prefix="smart")
             return self.mock_report
         if self.client is None:
             raise SmartUnavailable("No privileged SMART client is configured")
@@ -248,17 +250,26 @@ class SmartService:
         errors = []
         for device_type in candidates:
             args_type = [] if device_type == "auto" else ["-d", device_type]
+            vlog(f"smartctl read {device_path} type={device_type}", prefix="smart")
             try:
                 data = self.client.smart(device_path, args_type)
                 self._types[device_path] = device_type
-                return parse_smartctl(data, device_path, device_type)
+                report = parse_smartctl(data, device_path, device_type)
+                vlog(
+                    f"SMART {device_path}: score={report.score} badge={report.badge.value} "
+                    f"attrs={len(report.attributes)} findings={len(report.findings)}",
+                    prefix="smart",
+                )
+                return report
             except (RuntimeError, ValueError) as exc:
+                vlog(f"smartctl {device_path} type={device_type} failed: {exc}", prefix="smart")
                 errors.append(str(exc))
         raise SmartUnavailable("SMART unavailable over this bridge: " + (errors[-1] if errors else "unknown error"))
 
     def start_self_test(self, device_path: str, test_type: str) -> dict[str, Any]:
         if test_type not in ("short", "long"):
             raise ValueError("Only short and long self-tests are supported")
+        vlog(f"starting {test_type} self-test on {device_path}", prefix="smart")
         if self.mock_report is not None:
             return {"status": "started", "type": test_type, "mock": True}
         if self.client is None:
@@ -270,12 +281,14 @@ class SmartService:
         while not (cancel and cancel()):
             data = self.read(device_path).raw
             status = _nested(data, "ata_smart_self_test_log", "standard", "status", default={})
+            vlog(f"self-test poll {device_path}: {status}", prefix="smart")
             if callback:
                 callback(status)
             remaining = _integer(status.get("remaining_percent"), 0)
             if not status or remaining == 0:
                 return status
             time.sleep(10)
+        vlog(f"self-test polling cancelled for {device_path}", prefix="smart")
         return {"cancelled": True}
 
 
