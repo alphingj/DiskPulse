@@ -159,6 +159,7 @@ PYTHONPATH=src python3 -m diskpulse --mock
 |---|---|
 | Polkit authentication fails | Run `diskpulse-pro --preflight` and `diskpulse-pro --verbose`. If launched from a terminal, `pkexec` may prompt in that terminal; enter your password there. If launched from the desktop, confirm a polkit agent is running (for example `polkit-gnome` or `lxpolkit`). DiskPulse serializes privileged calls so only one prompt runs at a time. Reinstall the `.deb` or re-run `install_deps.sh` if the helper or policy is missing. |
 | SMART is unavailable over USB | The helper tries native auto detection and a closed list of SAT/USB/NVMe bridge types. Some enclosures simply do not pass SMART through. |
+| Internal HDD/SSD not shown or SMART fails | Loop and ram devices are hidden; internal SATA/SAS/NVMe disks are listed. SMART tries `auto`, `sat`, `ata`, `scsi`, `nvme` and bridge types. Check polkit authentication with `--verbose`. |
 | USB speed is `480M` on a USB 3.x device | Move the device to a USB 3.x port and replace questionable cables or hubs. A 480M link is USB 2.0 and bottlenecks the drive. |
 | `fio` rejects direct I/O | Use a filesystem with `O_DIRECT` support. DiskPulse does not silently substitute buffered benchmarks. |
 | WeasyPrint cannot load | Install the Pango/Cairo packages through `install_deps.sh`, or use the automatic Qt PDF fallback. |
