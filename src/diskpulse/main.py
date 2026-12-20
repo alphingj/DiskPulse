@@ -21,7 +21,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--output-dir", type=Path, help="Report output directory (headless mode)")
     result.add_argument("--theme", choices=("dark", "light"), default="dark")
     result.add_argument("--verbose", "-v", action="store_true", help="Print detailed diagnostics and subprocess output to the terminal")
-    result.add_argument("--version", action="version", version="DiskPulse Pro 1.0.2")
+    result.add_argument("--version", action="version", version="DiskPulse Pro 1.0.3")
     return result
 
 
