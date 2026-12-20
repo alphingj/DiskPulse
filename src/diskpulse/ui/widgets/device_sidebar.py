@@ -38,7 +38,7 @@ class DeviceSidebar(QWidget):
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setUniformRowHeights(False)
         self.tree.setWordWrap(True)
-        self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.tree.setIndentation(12)
         self.tree.setAnimated(True)
         self.tree.currentItemChanged.connect(self._selection_changed)
@@ -134,7 +134,7 @@ class DeviceSidebar(QWidget):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
             item.setCheckState(0, Qt.CheckState.Checked if device.path in checked else Qt.CheckState.Unchecked)
             item.setIcon(0, self.style().standardIcon(QStyle.StandardPixmap.SP_DriveHDIcon))
-            item.setToolTip(0, device.block_reason or "Select this disk or an individual partition")
+            item.setToolTip(0, f"{device.model}\n{device.path}\n{device.block_reason or 'Select this disk or an individual partition'}")
             self._apply_item_colors(item, device)
             self.tree.addTopLevelItem(item)
             bar = QProgressBar()
@@ -154,8 +154,11 @@ class DeviceSidebar(QWidget):
                 ])
                 child_item.setData(0, Qt.ItemDataRole.UserRole, child)
                 child_item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                if child.block_reason:
-                    child_item.setToolTip(0, child.block_reason)
+                child_item.setToolTip(
+                    0,
+                    f"{child.path}\n{child.mountpoint or 'Not mounted'}\n"
+                    f"{child.block_reason or 'Select this partition'}",
+                )
                 self._apply_item_colors(child_item, child)
                 item.addChild(child_item)
             item.setExpanded(True)
