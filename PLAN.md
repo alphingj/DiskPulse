@@ -688,3 +688,51 @@ non-blocking UI, and commit/push after every file change.
    validation.
 4. Deferred: **49** (plugin API/community database). Revisit only after Phase 3 and explicit
    approval.
+
+---
+
+## 19. Brand logo rollout (2026-12-21)
+
+Source asset: `/home/gj/Downloads/Gemini_Generated_Image_a6605aa6b2cd28d4-Photoroom (1).png`
+(2048x2048 RGBA, transparent background). Use it as the default DiskPulse Pro logo in the app,
+package, README and GitHub.
+
+### 19.1 Asset preparation
+
+- Trim transparent padding, keep a square canvas with a small safe margin, and export optimized
+  PNGs: 1024, 512, 256, 128, 64, 48, 32 and 16 px.
+- Store the optimized 1024 px master at `assets/branding/diskpulse-logo.png`; do not commit the
+  3.2 MB raw source.
+- Generate a 1280x640 GitHub social preview at `assets/branding/diskpulse-social-preview.png`
+  with the logo on the dark `#0b1117` background and the text "DiskPulse Pro".
+- Keep the pixel-art edges crisp: use nearest-neighbor or high-quality downscale per size, no
+  blur, no extra glow.
+
+### 19.2 App and package changes
+
+- Replace `src/diskpulse/ui/icon.svg` with `src/diskpulse/ui/icon.png` (512 px) and update
+  `src/diskpulse/main.py` to load `icon.png` first, then `icon.svg` fallback.
+- Update `pyproject.toml` package data to include `ui/icon.png`.
+- Update `packaging/build_deb.sh` to install PNG sizes under
+  `/usr/share/icons/hicolor/<size>x<size>/apps/diskpulse-pro.png` and remove the old scalable SVG
+  install.
+- Keep `packaging/diskpulse-pro.desktop` `Icon=diskpulse-pro`; verify the desktop entry resolves
+  the new icon after `gtk-update-icon-cache`.
+- Update `README.md` header with the new logo and alt text "DiskPulse Pro logo".
+- Update `PLAN.md` §5 package layout and any icon references.
+
+### 19.3 GitHub branding
+
+- Upload the 1024 px logo as the repository avatar in GitHub Settings, General, Repository avatar.
+- Upload the 1280x640 social preview in GitHub Settings, General, Social preview.
+- Confirm the README header renders the new logo on the GitHub repo page.
+- Add the logo to the next release notes and keep the release asset list unchanged.
+- If an organization avatar is used, update it separately in the organization settings.
+
+### 19.4 Verification
+
+- `python3 -m pytest -q`, `ruff check --select F,E9,B src tests`, offscreen `--mock --selftest-ui`.
+- Build `.deb`, inspect `dpkg-deb --contents` for all icon sizes, extract and confirm
+  `diskpulse-pro` desktop icon resolves.
+- Check the app window icon in dark and light themes, and the README logo on GitHub.
+- Commit/push each file change separately.
