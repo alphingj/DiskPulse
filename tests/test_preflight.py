@@ -38,3 +38,13 @@ def test_check_dependencies_includes_helper_and_policy(monkeypatch):
     assert dependencies["Helper"].available is False
     assert dependencies["Polkit policy"].required is True
     assert dependencies["Polkit policy"].available is True
+
+
+def test_root_preflight_does_not_require_polkit(monkeypatch):
+    monkeypatch.setattr(preflight, "DEPENDENCIES", ())
+    monkeypatch.setattr(preflight.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(preflight.os.path, "isfile", lambda _path: False)
+    monkeypatch.setattr(preflight.os, "access", lambda _path, _mode: False)
+    dependencies = {item.name: item for item in preflight.check_dependencies()}
+    assert dependencies["Helper"].required is True
+    assert dependencies["Polkit policy"].required is False
