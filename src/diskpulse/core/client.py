@@ -53,6 +53,18 @@ class PrivilegedClient:
             )
         if not os.access(self.helper, os.X_OK):
             raise CommandError(f"Privileged helper is not executable: {self.helper}")
+        if self.helper == "/usr/libexec/diskpulse/worker":
+            stat = os.stat(self.helper)
+            if stat.st_uid != 0:
+                raise CommandError(
+                    f"Privileged helper must be owned by root: {self.helper}. "
+                    "Reinstall diskpulse-pro or run install_deps.sh."
+                )
+            if stat.st_mode & 0o022:
+                raise CommandError(
+                    f"Privileged helper must not be writable by group or others: {self.helper}. "
+                    "Reinstall diskpulse-pro or run install_deps.sh."
+                )
 
     def _pkexec_error(self, returncode: int, stderr: str, stdout: str = "") -> CommandError:
         detail = (stderr or stdout).strip()
@@ -67,7 +79,8 @@ class PrivilegedClient:
         elif "not authorized" in lower or "not authorised" in lower:
             message = (
                 "Polkit authorization failed: the action was not authorized. "
-                "Ensure the DiskPulse policy is installed and your user is an administrator."
+                "Ensure the DiskPulse policy is installed, the helper is root-owned and not writable by others, "
+                "and your user is an administrator."
             )
         elif "cannot execute" in lower or "no such file" in lower or "not found" in lower:
             message = (
