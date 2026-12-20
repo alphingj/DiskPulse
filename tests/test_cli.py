@@ -20,3 +20,21 @@ def test_verbose_is_off_by_default(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "starting DiskPulse Pro" not in captured.err
     assert app_log.is_verbose() is False
+
+
+def test_scan_cli_json_and_exit_code(monkeypatch, capsys):
+    from diskpulse.core import cli, discovery, storage
+    from diskpulse.core.mock import mock_devices
+
+    monkeypatch.setattr(discovery.DiscoveryService, "snapshot", lambda self: mock_devices())
+    monkeypatch.setattr(storage, "HistoryStore", lambda: None)
+    monkeypatch.setattr(
+        cli, "scan_all",
+        lambda devices, smart, store: [
+            {"device_path": "/dev/sdb", "severity": "WARNING", "score": 90, "error": ""}
+        ],
+    )
+    assert app_main.main(["scan", "--json", "--all"]) == 1
+    captured = capsys.readouterr()
+    assert "/dev/sdb" in captured.out
+    assert "WARNING" in captured.out
