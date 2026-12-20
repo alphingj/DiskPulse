@@ -23,7 +23,11 @@ class BenchmarkCancelled(RuntimeError):
     pass
 
 
-PRESETS = ("Quick Standard", "Fixed Size", "Custom Duration", "Auto Multi-Block Sweep", "Real-World Mixed")
+PRESETS = (
+    "Quick Standard", "Fixed Size", "Custom Duration", "Auto Multi-Block Sweep",
+    "Real-World Mixed", "QD Scaling", "Mixed Ratio", "Steady State", "Thermal Stress",
+    "Database", "Video Editing", "Torrent", "Boot Load", "Backup",
+)
 WRITE_MODES = {"write", "randwrite", "randrw", "readwrite"}
 BLOCK_SIZES = ("4K", "64K", "256K", "1024K", "4096K")
 
@@ -40,6 +44,21 @@ def build_phases(preset: str, *, file_size_mb: int = 2048, block_size: str = "1M
         raise ValueError("Invalid block size")
     size = file_size_mb * 1024**2
     bs = block_size.upper()
+    if preset == "QD Scaling":
+        from .benchmark_ext import build_qd_scaling_phases
+        return build_qd_scaling_phases(preset, file_size_mb=file_size_mb, runtime=runtime)
+    if preset == "Mixed Ratio":
+        from .benchmark_ext import build_mixed_ratio_phases
+        return build_mixed_ratio_phases(file_size_mb=file_size_mb, runtime=runtime, preset=preset)
+    if preset == "Steady State":
+        from .benchmark_ext import build_steady_state_phases
+        return build_steady_state_phases(file_size_mb=file_size_mb, runtime=runtime, preset=preset)
+    if preset == "Thermal Stress":
+        from .benchmark_ext import build_thermal_stress_phases
+        return build_thermal_stress_phases(file_size_mb=file_size_mb, runtime=runtime, preset=preset)
+    if preset in ("Database", "Video Editing", "Torrent", "Boot Load", "Backup"):
+        from .benchmark_ext import build_workload_profile
+        return build_workload_profile(preset, file_size_mb=file_size_mb, runtime=runtime)
     if preset == "Auto Multi-Block Sweep":
         return [
             BenchmarkPhase(preset, f"{mode}_{block.lower()}", mode, block,
