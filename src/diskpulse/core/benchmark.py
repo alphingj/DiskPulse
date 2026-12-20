@@ -11,6 +11,7 @@ from typing import Any
 
 from .discovery import is_system_mountpoint
 from .exec import run_command
+from .log import vlog
 from .models import BenchmarkPhase, BenchmarkResult, DeviceInfo, Sample
 
 
@@ -271,6 +272,11 @@ class BenchmarkService:
         try:
             phases = build_phases(preset, file_size_mb=file_size_mb, block_size=block_size, runtime=runtime)
             engine = self.engine_chooser()
+            vlog(
+                f"benchmark preset={preset!r} target={partition.path} engine={engine} "
+                f"phases={len(phases)} size_mb={file_size_mb} block={block_size} runtime={runtime}",
+                prefix="benchmark",
+            )
             for index, phase in enumerate(phases, 1):
                 if self.cancel_event.is_set():
                     raise BenchmarkCancelled("Benchmark cancelled")
@@ -278,6 +284,7 @@ class BenchmarkService:
                     on_progress(index - 1, len(phases), phase.name)
                 if on_log:
                     on_log(f"Starting {phase.name}: {phase.rw} {phase.bs}, direct=1")
+                vlog(f"phase {index}/{len(phases)} start {phase.name} rw={phase.rw} bs={phase.bs}", prefix="benchmark")
                 response = self.client.run_fio(
                     partition=partition,
                     phase=phase,
@@ -288,12 +295,20 @@ class BenchmarkService:
                 result = parse_fio_json(response["json"], phase,
                                         samples=[Sample(**item) for item in response.get("samples", [])],
                                         engine=response.get("engine", ""))
+                vlog(
+                    f"phase {index}/{len(phases)} done {phase.name}: {result.mb_s:.2f} MB/s "
+                    f"{result.iops:.1f} IOPS p99={result.p99_latency_ms:.3f} ms error={result.error!r}",
+                    prefix="benchmark",
+                )
                 results.append(result)
                 if result.error:
                     raise RuntimeError(result.error)
             if on_progress:
                 on_progress(len(phases), len(phases), "completed")
             return results
+        except Exception as exc:
+            vlog(f"benchmark failed: {exc}", prefix="benchmark")
+            raise
         finally:
             self.cancel_event.clear()
             self._lock.release()
