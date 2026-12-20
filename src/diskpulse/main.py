@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .core.log import set_verbose, vlog
 from .core.preflight import preflight_report
 
 
@@ -19,6 +20,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--selftest-ui", action="store_true", help="Run the offscreen-friendly mock UI smoke journey, then exit")
     result.add_argument("--output-dir", type=Path, help="Report output directory (headless mode)")
     result.add_argument("--theme", choices=("dark", "light"), default="dark")
+    result.add_argument("--verbose", "-v", action="store_true", help="Print detailed diagnostics and subprocess output to the terminal")
     result.add_argument("--version", action="version", version="DiskPulse Pro 1.0.0")
     return result
 
@@ -36,11 +38,15 @@ def headless_report(output_dir: Path | None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    set_verbose(args.verbose)
+    vlog(f"starting DiskPulse Pro args={vars(args)}")
     if args.preflight:
         text, missing = preflight_report()
         print(text)
+        vlog(f"preflight missing={missing}")
         return 1 if missing else 0
     if args.headless_report:
+        vlog("running headless mock report")
         return headless_report(args.output_dir)
     if os.geteuid() == 0:
         print("DiskPulse Pro must not run as root. Start it as your desktop user; pkexec handles privileged operations.", file=sys.stderr)
@@ -72,11 +78,15 @@ def main(argv: list[str] | None = None) -> int:
             window.dark = args.theme == "dark"
             window.show()
             code = application.exec()
+            vlog(f"UI smoke finished code={code} failed={window.smoke_failed}")
             return 1 if window.smoke_failed else code
     window = MainWindow(mock=args.mock)
     window.dark = args.theme == "dark"
     window.show()
-    return application.exec()
+    vlog("GUI window shown")
+    code = application.exec()
+    vlog(f"GUI exited code={code}")
+    return code
 
 
 if __name__ == "__main__":
