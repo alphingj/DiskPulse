@@ -12,9 +12,13 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable
 
-from .exec import SAFE_ENV, CommandError, PolkitError
+from .exec import SAFE_ENV, CommandError, PolkitError, PrivilegedError, PrivilegedTimeoutError
 from .log import vlog
 from .models import DeviceInfo, Sample
+
+# Only one pkexec prompt may run at a time. Concurrent prompts collide in
+# polkit-agent-helper-1 and fail with "No session for cookie".
+_PRIVILEGED_LOCK = threading.Lock()
 
 # pkexec must see the desktop session so polkit can find the user's
 # authentication agent. Keep the rest of the environment scrubbed.
@@ -41,27 +45,44 @@ class PrivilegedClient:
         self._process: subprocess.Popen[str] | None = None
         self._process_lock = threading.Lock()
 
+    @staticmethod
+    def _is_root() -> bool:
+        return os.geteuid() == 0
+
+    def _command(self) -> list[str]:
+        return [self.helper] if self._is_root() else [self.pkexec, self.helper]
+
+    def _launch_env(self) -> dict[str, str]:
+        if self._is_root():
+            env = dict(SAFE_ENV)
+            for key in ("SUDO_UID", "SUDO_GID", "PKEXEC_UID"):
+                value = os.environ.get(key)
+                if value:
+                    env[key] = value
+            return env
+        return pkexec_env()
+
     def _check_launch(self) -> None:
-        if not os.path.exists(self.pkexec):
+        if not self._is_root() and not os.path.exists(self.pkexec):
             raise PolkitError(
                 f"pkexec not found at {self.pkexec}. Install polkit (pkexec) or run install_deps.sh."
             )
         if not os.path.exists(self.helper):
-            raise PolkitError(
+            raise PrivilegedError(
                 f"Privileged helper not installed at {self.helper}. "
                 "Reinstall diskpulse-pro or run install_deps.sh."
             )
         if not os.access(self.helper, os.X_OK):
-            raise PolkitError(f"Privileged helper is not executable: {self.helper}")
+            raise PrivilegedError(f"Privileged helper is not executable: {self.helper}")
         if self.helper == "/usr/libexec/diskpulse/worker":
             stat = os.stat(self.helper)
             if stat.st_uid != 0:
-                raise PolkitError(
+                raise PrivilegedError(
                     f"Privileged helper must be owned by root: {self.helper}. "
                     "Reinstall diskpulse-pro or run install_deps.sh."
                 )
             if stat.st_mode & 0o022:
-                raise PolkitError(
+                raise PrivilegedError(
                     f"Privileged helper must not be writable by group or others: {self.helper}. "
                     "Reinstall diskpulse-pro or run install_deps.sh."
                 )
@@ -82,6 +103,13 @@ class PrivilegedClient:
                 "Polkit authentication failed: no authentication agent is available. "
                 "Start a desktop polkit agent (for example polkit-gnome or lxpolkit) and retry."
             )
+        elif "no session for cookie" in lower:
+            message = (
+                "Polkit authentication failed: the session cookie was rejected. "
+                "Close other authentication prompts and retry from an active desktop session."
+            )
+        elif "authentication failed" in lower:
+            message = "Polkit authentication failed: the password was not accepted."
         elif "not authorized" in lower or "not authorised" in lower:
             message = (
                 "Polkit authorization failed: the action was not authorized. "
@@ -101,24 +129,27 @@ class PrivilegedClient:
 
     def _call(self, request: dict[str, Any], timeout: int = 90) -> Any:
         self._check_launch()
-        vlog(f"pkexec {self.pkexec} {self.helper} request={json.dumps(request)}", prefix="pkexec")
+        command = self._command()
+        env = self._launch_env()
+        vlog(f"{' '.join(command)} request={json.dumps(request)}", prefix="privileged")
         try:
-            result = subprocess.run(
-                [self.pkexec, self.helper], input=json.dumps(request), text=True,
-                capture_output=True, timeout=timeout, env=pkexec_env(), shell=False,
-            )
+            with _PRIVILEGED_LOCK:
+                result = subprocess.run(
+                    command, input=json.dumps(request), text=True,
+                    capture_output=True, timeout=timeout, env=env, shell=False,
+                )
         except subprocess.TimeoutExpired as exc:
-            vlog("pkexec timed out", prefix="pkexec")
-            raise CommandError("Privileged helper timed out") from exc
+            vlog("privileged helper timed out", prefix="privileged")
+            raise PrivilegedTimeoutError("Privileged helper timed out") from exc
         except FileNotFoundError as exc:
-            raise PolkitError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+            raise PrivilegedError(f"Privileged launcher not found: {command[0]}") from exc
         except OSError as exc:
-            raise PolkitError(f"Unable to launch pkexec: {exc}") from exc
+            raise PrivilegedError(f"Unable to launch privileged helper: {exc}") from exc
         vlog(
             f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
-            prefix="pkexec",
+            prefix="privileged",
         )
-        if result.returncode in (126, 127):
+        if not self._is_root() and result.returncode in (126, 127):
             raise self._pkexec_error(result.returncode, result.stderr, result.stdout)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         if not lines:
@@ -197,6 +228,8 @@ class PrivilegedClient:
         if not partition.mountpoint:
             raise CommandError("Partition must be mounted before benchmarking")
         self._check_launch()
+        command = self._command()
+        env = self._launch_env()
         request = {
             "verb": "run-fio",
             "partition": partition.to_dict(),
@@ -208,17 +241,17 @@ class PrivilegedClient:
             },
             "engine": engine,
         }
-        with tempfile.TemporaryFile(mode="w+") as stderr_file:
-            vlog(f"pkexec fio request={json.dumps(request)}", prefix="pkexec")
+        with _PRIVILEGED_LOCK, tempfile.TemporaryFile(mode="w+") as stderr_file:
+            vlog(f"{' '.join(command)} fio request={json.dumps(request)}", prefix="privileged")
             try:
                 process = subprocess.Popen(
-                    [self.pkexec, self.helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=stderr_file, text=True, env=pkexec_env(), shell=False, start_new_session=True,
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=stderr_file, text=True, env=env, shell=False, start_new_session=True,
                 )
             except FileNotFoundError as exc:
-                raise PolkitError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+                raise PrivilegedError(f"Privileged launcher not found: {command[0]}") from exc
             except OSError as exc:
-                raise PolkitError(f"Unable to launch pkexec: {exc}") from exc
+                raise PrivilegedError(f"Unable to launch privileged helper: {exc}") from exc
             with self._process_lock:
                 self._process = process
             samples: list[dict[str, Any]] = []
@@ -230,7 +263,7 @@ class PrivilegedClient:
                 process.stdin.close()
                 while True:
                     if time.monotonic() > deadline:
-                        raise CommandError("Privileged fio helper exceeded its runtime deadline")
+                        raise PrivilegedTimeoutError("Privileged fio helper exceeded its runtime deadline")
                     if cancel_event.is_set() and process.poll() is None:
                         self.cancel()
                     ready, _, _ = select.select([process.stdout], [], [], 0.2)
@@ -256,7 +289,7 @@ class PrivilegedClient:
                 stderr_file.seek(0)
                 stderr_text = stderr_file.read().strip()
                 vlog(f"fio helper stopped exit={returncode} stderr={stderr_text!r}", prefix="fio")
-                if returncode in (126, 127):
+                if not self._is_root() and returncode in (126, 127):
                     raise self._pkexec_error(returncode, stderr_text)
                 raise CommandError(stderr_text or "Privileged fio helper stopped", returncode)
             if not final.get("ok"):
