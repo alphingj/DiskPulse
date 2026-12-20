@@ -6,11 +6,17 @@ import re
 import time
 from typing import Any, Callable
 
+from .completeness import assess_completeness
 from .exec import PrivilegedError
+from .firmware import check_firmware
 from .log import vlog
 from .models import (
     Badge, ErrorLogEntry, Finding, Severity, SmartAttribute, SmartReport,
 )
+from .risk import plain_verdict, risk_rating
+from .sct import parse_smartctl_sct
+from .vendors import detect_vendor
+from .wear import estimate_ssd_wear
 
 BRIDGE_TYPES = (
     "sat", "ata", "scsi", "nvme", "usbjmicron", "usbsunplus", "jmb39x", "jmb39x-q",
@@ -227,7 +233,15 @@ def parse_smartctl(payload: str | dict[str, Any], device_path: str = "/dev/unkno
         if attr.id == 193:
             report.load_cycles = attr.raw_int
     report.score = 100
-    return score_smart(report)
+    report = score_smart(report)
+    report.vendor = detect_vendor(report.model)
+    report.completeness = assess_completeness(report)
+    report.wear = estimate_ssd_wear(report)
+    report.firmware = check_firmware(report.model, report.firmware)
+    report.sct_history = parse_smartctl_sct(data)
+    report.risk_rating = risk_rating(report)
+    report.verdict = plain_verdict(report)
+    return report
 
 
 class SmartUnavailable(RuntimeError):
