@@ -128,7 +128,7 @@ def predict_threshold(history_points: list[Any], threshold: float) -> float | No
     denominator = sum((x - mean_x) ** 2 for x in xs)
     if denominator == 0:
         return None
-    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denominator
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True)) / denominator
     if slope <= 0:
         return None
     days = (threshold - current) / slope
