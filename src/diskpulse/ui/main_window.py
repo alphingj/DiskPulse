@@ -12,7 +12,9 @@ from PyQt6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
 )
 
+from diskpulse.core.baselines import compare_to_baseline
 from diskpulse.core.benchmark import PRESETS, BenchmarkService
+from diskpulse.core.cable import diagnose_connection
 from diskpulse.core.client import PrivilegedClient
 from diskpulse.core.discovery import DiscoveryService, HotplugMonitor
 from diskpulse.core.log import vlog
@@ -20,8 +22,11 @@ from diskpulse.core.mock import MockPrivilegedClient, mock_devices, mock_smart
 from diskpulse.core.models import DeviceInfo, RunRecord, SmartReport
 from diskpulse.core.pdf_report import ReportGenerator
 from diskpulse.core.preflight import check_dependencies
-from diskpulse.core.smart import SmartService, filter_dmesg
+from diskpulse.core.risk import plain_verdict
+from diskpulse.core.smart import SmartService, filter_dmesg, parse_smartctl
 from diskpulse.core.storage import HistoryStore
+from diskpulse.core.temperature import temperature_analytics
+from diskpulse.core.trends import attribute_deltas
 from diskpulse.ui.themes.theme import apply_theme
 from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
 from diskpulse.ui.widgets.compare_view import CompareView
@@ -58,6 +63,7 @@ class MainWindow(QMainWindow):
         self.smart_cache: dict[str, SmartReport] = {}
         self.kernel_cache: dict[str, list[str]] = {}
         self.results_cache: dict[str, list] = {}
+        self.baseline_cache: dict[str, dict] = {}
         self.current_run: RunRecord | None = None
         self.active_thread = None
         self._threads: set = set()
@@ -714,34 +720,98 @@ class MainWindow(QMainWindow):
         remaining = f"{text('remaining_percent')}%" if text("remaining_percent") else "—"
         return date, test_type, status, remaining
 
+    def _trend_deltas(self, disk: DeviceInfo, report: SmartReport) -> dict[int, dict]:
+        if not disk.serial:
+            return {}
+        try:
+            history = self.store.smart_history(disk.serial)
+        except Exception:
+            return {}
+        previous = None
+        previous_started = ""
+        for entry in reversed(history):
+            raw = entry.get("smart") or {}
+            if not raw:
+                continue
+            try:
+                previous = parse_smartctl(raw, disk.path)
+                previous_started = str(entry.get("started_at") or "")
+                break
+            except Exception:
+                continue
+        if previous is None:
+            return {}
+        days = None
+        if previous_started:
+            try:
+                from datetime import datetime, timezone
+                started = datetime.fromisoformat(previous_started.replace("Z", "+00:00"))
+                days = max(0, int((datetime.now(timezone.utc) - started).total_seconds() / 86400))
+            except ValueError:
+                days = None
+        return attribute_deltas(previous, report, days=days)
+
     def _show_smart(self, disk: DeviceInfo, report: SmartReport | None) -> None:
         self.health_gauge.set_report(report)
-        self.smart_table.set_report(report)
         self.dmesg_view.setPlainText("\n".join(self.kernel_cache.get(disk.path, [])))
         self.error_table.setRowCount(0)
         self.selftest_table.setRowCount(len(report.self_test_log) if report else 0)
-        if report:
-            for row, entry in enumerate(report.self_test_log):
-                for column, value in enumerate(self._self_test_values(entry)):
-                    self.selftest_table.setItem(row, column, QTableWidgetItem(value))
-            if self.mock and report.self_test_log:
-                self.smoke_smart_verified = True
-            state = "ok" if report.badge.value == "HEALTHY" else "busy" if report.badge.value == "CAUTION" else "error"
-            self.overview_badge.set_state(report.badge.value, state)
-            self.overview_score.setText(f"{report.score}/100")
-            self.metric_cards["Temperature"].set_value(
-                f"{report.temperature}°C" if report.temperature is not None else "—", "Current drive temp"
-            )
-            self.metric_cards["Power-on hours"].set_value(f"{report.power_on_hours:,} h", "SMART lifetime")
         if not report:
+            self.smart_table.set_report(None)
             self.quick_verdict.setText("Health has not been read yet.")
             self.smart_summary.setText("Select a device to read SMART health.")
             self.overview_badge.set_state("HEALTH NOT READ", "neutral")
             self.overview_score.setText("—")
             return
+        deltas = self._trend_deltas(disk, report)
+        report.trends = deltas
+        report.cable_issues = diagnose_connection(report, disk)
+        report.verdict = plain_verdict(report, deltas)
+        self.smart_table.set_report(report, deltas, report.vendor)
+        for row, entry in enumerate(report.self_test_log):
+            for column, value in enumerate(self._self_test_values(entry)):
+                self.selftest_table.setItem(row, column, QTableWidgetItem(value))
+        if self.mock and report.self_test_log:
+            self.smoke_smart_verified = True
+        state = "ok" if report.badge.value == "HEALTHY" else "busy" if report.badge.value == "CAUTION" else "error"
+        self.overview_badge.set_state(report.badge.value, state)
+        self.overview_score.setText(f"{report.score}/100")
+        self.metric_cards["Temperature"].set_value(
+            f"{report.temperature}°C" if report.temperature is not None else "—", "Current drive temp"
+        )
+        self.metric_cards["Power-on hours"].set_value(f"{report.power_on_hours:,} h", "SMART lifetime")
+        verdict = report.verdict
         findings = "\n".join(f"• {item.title}: {item.detail}" for item in report.findings)
-        self.smart_summary.setText(f"{report.badge.value} · {report.score}/100\n{findings or 'No SMART anomalies detected.'}")
-        self.quick_verdict.setText(f"{report.badge.value}: {findings or 'No SMART anomalies detected.'}")
+        summary_lines = [
+            f"{report.badge.value} · {report.score}/100 · {verdict.get('rating', report.risk_rating)}",
+            verdict.get("sentence", ""),
+            f"Why: {verdict.get('reason', '')}",
+        ]
+        if report.completeness.get("warning"):
+            summary_lines.append(f"Data warning: {report.completeness['warning']}")
+        if report.cable_issues:
+            summary_lines.append(
+                "Connection: " + "; ".join(issue["issue"] for issue in report.cable_issues)
+            )
+        if report.wear.get("remaining_life_percent") is not None:
+            summary_lines.append(
+                f"SSD wear: {report.wear['remaining_life_percent']}% remaining"
+                + (f", estimated end {report.wear['estimated_end_date']}" if report.wear.get("estimated_end_date") else "")
+            )
+        if report.firmware_check.get("warning"):
+            summary_lines.append(f"Firmware: {report.firmware_check.get('reason', '')}")
+        if report.sct_history:
+            temp = temperature_analytics([
+                {"temperature_c": point.get("temperature_c")} for point in report.sct_history
+            ])
+            summary_lines.append(
+                f"Temperature history: max {temp.get('max')}°C, "
+                f"{temp.get('minutes_above_warn')} samples above warning"
+            )
+        if findings:
+            summary_lines.append(findings)
+        self.smart_summary.setText("\n".join(line for line in summary_lines if line))
+        self.quick_verdict.setText(f"{verdict.get('sentence', '')} {verdict.get('reason', '')}".strip())
         self.error_table.setRowCount(len(report.error_log))
         for row, error in enumerate(report.error_log):
             for column, value in enumerate((error.timestamp, error.error_type, error.lba, error.detail)):
@@ -803,8 +873,11 @@ class MainWindow(QMainWindow):
             self.log_console.appendPlainText(f"History save failed: {exc}")
             vlog(f"history save failed: {exc}", prefix="ui")
         self.log_console.appendPlainText(f"Completed {len(results)} fio phases. Results saved to history.")
+        baseline = compare_to_baseline(disk.model, results)
+        self.baseline_cache[path] = baseline
+        self.log_console.appendPlainText(f"Baseline: {baseline.get('note', '')}")
         self._set_status(f"Benchmark complete · {len(results)} phases", "ok")
-        vlog(f"benchmark ready {path} phases={len(results)}", prefix="ui")
+        vlog(f"benchmark ready {path} phases={len(results)} baseline={baseline.get('note')}", prefix="ui")
 
     def start_batch(self, devices: list[DeviceInfo]) -> None:
         if self.active_thread:
