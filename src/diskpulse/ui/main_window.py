@@ -894,6 +894,20 @@ class MainWindow(QMainWindow):
             )
         if report.firmware_check.get("warning"):
             summary_lines.append(f"Firmware: {report.firmware_check.get('reason', '')}")
+        unsafe = next((attr for attr in report.attributes if attr.id == 174), None)
+        if unsafe is not None and unsafe.raw_int > 0:
+            summary_lines.append(f"Unsafe shutdowns: {unsafe.raw_int}")
+        if report.nvme:
+            nvme_parts = []
+            for key, label in (
+                ("percentage_used", "used"),
+                ("available_spare", "spare"),
+                ("media_errors", "media errors"),
+            ):
+                if report.nvme.get(key) is not None:
+                    nvme_parts.append(f"{label}={report.nvme[key]}")
+            if nvme_parts:
+                summary_lines.append("NVMe: " + ", ".join(nvme_parts))
         if report.sct_history:
             temp = temperature_analytics([
                 {"temperature_c": point.get("temperature_c")} for point in report.sct_history
