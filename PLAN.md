@@ -689,6 +689,22 @@ non-blocking UI, and commit/push after every file change.
 4. Deferred: **49** (plugin API/community database). Revisit only after Phase 3 and explicit
    approval.
 
+### 18.6 Implementation status (2026-12-21)
+
+- **Phase 1:** trend deltas, failure-rate risk, plain verdict, vendor decoding, conveyance
+  self-test, health history graph, CLI `scan --json --all` with exit codes/Prometheus, glossary
+  tooltips, full log tables, pre-fail/old-age classes, SCT temperature history.
+- **Phase 2:** monitor `--once` + systemd units, alert transports, temperature analytics, failure
+  prediction, read-scan CLI, latency/bad-block map, fleet dashboard, baseline comparison, HTML and
+  one-page report artifacts, wider hardware helpers, SSD wear, helium/vibration decoding, firmware
+  check, unsafe shutdown tracking, cable diagnostics, retire/ddrescue helpers, beginner/expert
+  mode, CI workflow.
+- **Phase 3:** extended benchmark presets (QD scaling, mixed ratio, steady-state, thermal stress,
+  workload profiles), repeat/pause/schedule/parallel helpers, counterfeit/SLC/filesystem helpers,
+  backup check, secure erase command builder, checksum verification, bad-block export.
+- **Still partial:** tray icon, alert configuration UI, RAID passthrough integration, selective
+  SMART log UI, first-run wizard, localization, Flatpak/AppImage/signing/update checker.
+
 ---
 
 ## 19. Brand logo rollout (2026-12-21)
