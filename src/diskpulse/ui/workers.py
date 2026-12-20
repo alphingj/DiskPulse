@@ -5,6 +5,7 @@ from typing import Any, Callable
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from diskpulse.core.log import vlog
 from diskpulse.core.models import DeviceInfo, RunRecord
 from diskpulse.core.smart import filter_dmesg
 
@@ -25,9 +26,11 @@ class DiscoveryThread(BaseThread):
         self.service = service
 
     def run(self):
+        vlog("discovery thread started", prefix="worker")
         try:
             self.result.emit(self.service.snapshot())
         except Exception as exc:
+            vlog(f"discovery thread failed: {exc}", prefix="worker")
             self.error.emit(str(exc))
 
 
@@ -37,6 +40,7 @@ class SmartThread(BaseThread):
         self.service, self.client, self.device = service, client, device
 
     def run(self):
+        vlog(f"SMART thread started for {self.device.path}", prefix="worker")
         try:
             report = self.service.read(self.device.path)
             try:
@@ -44,8 +48,10 @@ class SmartThread(BaseThread):
             except Exception as exc:
                 kernel = ""
                 self.log.emit(f"Kernel log unavailable: {exc}")
+                vlog(f"kernel log unavailable: {exc}", prefix="worker")
             self.result.emit((report, kernel))
         except Exception as exc:
+            vlog(f"SMART thread failed for {self.device.path}: {exc}", prefix="worker")
             self.error.emit(str(exc))
 
 
@@ -61,6 +67,7 @@ class BenchmarkThread(BaseThread):
         self.block_size, self.runtime = block_size, runtime
 
     def run(self):
+        vlog(f"benchmark thread started for {self.partition.path} preset={self.preset!r}", prefix="worker")
         try:
             if self.partition.mountpoint:
                 results = self._benchmark()
@@ -72,7 +79,9 @@ class BenchmarkThread(BaseThread):
         except Exception as exc:
             if self.cancelled:
                 self.log.emit("Benchmark cancelled; fio stopped and temporary files removed.")
+                vlog("benchmark thread cancelled", prefix="worker")
             else:
+                vlog(f"benchmark thread failed: {exc}", prefix="worker")
                 self.error.emit(str(exc))
 
     def _benchmark(self):
@@ -89,6 +98,7 @@ class ReportThread(BaseThread):
         self.generator, self.store, self.run = generator, store, run
 
     def run(self):
+        vlog(f"report thread started for run {self.run.id}", prefix="worker")
         try:
             self.store.save_run(self.run)
             artifacts = self.generator.generate(self.run)
@@ -96,6 +106,7 @@ class ReportThread(BaseThread):
                 self.store.add_artifact(self.run.id, kind, artifacts[kind])
             self.result.emit(artifacts)
         except Exception as exc:
+            vlog(f"report thread failed: {exc}", prefix="worker")
             self.error.emit(str(exc))
 
 
@@ -109,6 +120,7 @@ class FunctionThread(BaseThread):
         try:
             self.result.emit(self.function())
         except Exception as exc:
+            vlog(f"function thread failed: {exc}", prefix="worker")
             self.error.emit(str(exc))
 
 
@@ -120,6 +132,7 @@ class SelfTestThread(BaseThread):
         self.service, self.device, self.test_type = service, device, test_type
 
     def run(self):
+        vlog(f"self-test thread started for {self.device.path} type={self.test_type}", prefix="worker")
         try:
             self.service.start_self_test(self.device.path, self.test_type)
             self.progress.emit(5)
@@ -130,10 +143,12 @@ class SelfTestThread(BaseThread):
                 self.service.poll_self_test(self.device.path, cancel=lambda: self.cancelled, callback=poll)
             if self.cancelled:
                 self.log.emit("Self-test polling cancelled; the drive's internal test may still be running.")
+                vlog("self-test polling cancelled", prefix="worker")
             report = self.service.read(self.device.path)
             self.progress.emit(100)
             self.result.emit(report)
         except Exception as exc:
+            vlog(f"self-test thread failed: {exc}", prefix="worker")
             self.error.emit(str(exc))
 
 
@@ -153,12 +168,14 @@ class BatchThread(BaseThread):
         self.artifacts = []
 
     def run(self):
+        vlog(f"batch thread started for {len(self.devices)} devices", prefix="worker")
         try:
             for index, device in enumerate(self.devices, 1):
                 if self.benchmark.cancel_event.is_set():
                     self.cancelled = True
                     break
                 self.batch_progress.emit(index, len(self.devices), device.model)
+                vlog(f"batch {index}/{len(self.devices)} device={device.path}", prefix="worker")
                 if self.smart_factory:
                     self.smart_service.mock_report = self.smart_factory(device.path)
                 try:
@@ -189,7 +206,9 @@ class BatchThread(BaseThread):
         except Exception as exc:
             if self.cancelled:
                 self.log.emit("Batch cancelled; active fio stopped and temporary files removed.")
+                vlog("batch thread cancelled", prefix="worker")
             else:
+                vlog(f"batch thread failed: {exc}", prefix="worker")
                 self.error.emit(str(exc))
 
     def _run(self, partition, index):
