@@ -240,7 +240,7 @@ class SmartReport:
     completeness: dict[str, Any] = field(default_factory=dict)
     cable_issues: list[dict[str, str]] = field(default_factory=list)
     wear: dict[str, Any] = field(default_factory=dict)
-    firmware: dict[str, Any] = field(default_factory=dict)
+    firmware_check: dict[str, Any] = field(default_factory=dict)
     sct_history: list[dict[str, Any]] = field(default_factory=list)
     trends: dict[int, dict[str, Any]] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
