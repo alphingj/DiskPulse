@@ -38,6 +38,7 @@ PYTHON_OPTIONAL = ("pyudev", "weasyprint")
 
 def check_dependencies() -> list[Dependency]:
     results: list[Dependency] = []
+    root = os.geteuid() == 0
     for item in DEPENDENCIES:
         path = shutil.which(item.binary) or ""
         version = ""
@@ -50,11 +51,12 @@ def check_dependencies() -> list[Dependency]:
                 version = (output.stdout or output.stderr).splitlines()[0]
             except (OSError, RuntimeError):
                 pass
-        results.append(Dependency(item.name, item.binary, item.required, path, version))
+        required = item.required and not (root and item.binary == "pkexec")
+        results.append(Dependency(item.name, item.binary, required, path, version))
     helper_ok = os.path.isfile(HELPER_PATH) and os.access(HELPER_PATH, os.X_OK)
     results.append(Dependency("Helper", HELPER_PATH, True, HELPER_PATH if helper_ok else ""))
     policy_ok = os.path.isfile(POLICY_PATH)
-    results.append(Dependency("Polkit policy", POLICY_PATH, True, POLICY_PATH if policy_ok else ""))
+    results.append(Dependency("Polkit policy", POLICY_PATH, not root, POLICY_PATH if policy_ok else ""))
     return results
 
 
