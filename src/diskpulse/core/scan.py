@@ -229,7 +229,7 @@ def _sample_bw(sample: Any) -> float:
     if isinstance(sample, (int, float)) and not isinstance(sample, bool):
         return float(sample)
     if hasattr(sample, "bw_bytes"):
-        return float(getattr(sample, "bw_bytes") or 0.0)
+        return float(sample.bw_bytes or 0.0)
     if isinstance(sample, dict):
         for key in ("bw_bytes", "bw", "throughput", "value"):
             if key in sample and sample[key] is not None:
@@ -251,7 +251,7 @@ def _sample_time(sample: Any) -> int | None:
             return None
     if hasattr(sample, "t_ms"):
         try:
-            return int(getattr(sample, "t_ms"))
+            return int(sample.t_ms)
         except (TypeError, ValueError):
             return None
     return None
