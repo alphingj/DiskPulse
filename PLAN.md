@@ -493,7 +493,7 @@ packaging notes, one end-to-end real-hardware pass on this NVMe.
 ## 17. Remaining issue audit and fix plan (2026-12-19)
 
 Audit after release v1.0.0. Findings below are real gaps in the current tree,
-not new features. Status: **fixed in v1.0.2** (2026-12-21).
+not new features. Status: **fixed in v1.0.3** (2026-12-21).
 
 ### 17.1 Found issues
 
