@@ -15,6 +15,23 @@ from typing import Any, Callable
 from .exec import SAFE_ENV, CommandError
 from .models import DeviceInfo, Sample
 
+# pkexec must see the desktop session so polkit can find the user's
+# authentication agent. Keep the rest of the environment scrubbed.
+PKEXEC_SESSION_ENV = (
+    "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP",
+    "DESKTOP_SESSION", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR", "TERM",
+)
+
+
+def pkexec_env() -> dict[str, str]:
+    env = dict(SAFE_ENV)
+    for key in PKEXEC_SESSION_ENV:
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
+    return env
+
 
 class PrivilegedClient:
     def __init__(self, helper: str | None = None, pkexec: str = "/usr/bin/pkexec"):
@@ -23,17 +40,60 @@ class PrivilegedClient:
         self._process: subprocess.Popen[str] | None = None
         self._process_lock = threading.Lock()
 
+    def _check_launch(self) -> None:
+        if not os.path.exists(self.pkexec):
+            raise CommandError(
+                f"pkexec not found at {self.pkexec}. Install polkit (pkexec) or run install_deps.sh."
+            )
+        if not os.path.exists(self.helper):
+            raise CommandError(
+                f"Privileged helper not installed at {self.helper}. "
+                "Reinstall diskpulse-pro or run install_deps.sh."
+            )
+        if not os.access(self.helper, os.X_OK):
+            raise CommandError(f"Privileged helper is not executable: {self.helper}")
+
+    def _pkexec_error(self, returncode: int, stderr: str, stdout: str = "") -> CommandError:
+        detail = (stderr or stdout).strip()
+        lower = detail.lower()
+        if returncode == 126:
+            message = "Polkit authentication was dismissed or cancelled."
+        elif "no authentication agent" in lower or "no agent" in lower:
+            message = (
+                "Polkit authentication failed: no authentication agent is available. "
+                "Start a desktop polkit agent (for example polkit-gnome or lxpolkit) and retry."
+            )
+        elif "not authorized" in lower or "not authorised" in lower:
+            message = (
+                "Polkit authorization failed: the action was not authorized. "
+                "Ensure the DiskPulse policy is installed and your user is an administrator."
+            )
+        elif "cannot execute" in lower or "no such file" in lower or "not found" in lower:
+            message = (
+                "Polkit could not execute the DiskPulse helper. "
+                "Reinstall diskpulse-pro or run install_deps.sh."
+            )
+        else:
+            message = f"Polkit authentication failed (pkexec exit {returncode})."
+        if detail:
+            message += f" pkexec: {detail}"
+        return CommandError(message, returncode, detail)
+
     def _call(self, request: dict[str, Any], timeout: int = 90) -> Any:
+        self._check_launch()
         try:
             result = subprocess.run(
                 [self.pkexec, self.helper], input=json.dumps(request), text=True,
-                capture_output=True, timeout=timeout, env=SAFE_ENV, shell=False,
+                capture_output=True, timeout=timeout, env=pkexec_env(), shell=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise CommandError("Privileged helper timed out") from exc
-        if result.returncode in (126, 127) and not result.stdout:
-            raise CommandError("Polkit authentication was dismissed or no agent is available",
-                               result.returncode, result.stderr)
+        except FileNotFoundError as exc:
+            raise CommandError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+        except OSError as exc:
+            raise CommandError(f"Unable to launch pkexec: {exc}") from exc
+        if result.returncode in (126, 127):
+            raise self._pkexec_error(result.returncode, result.stderr, result.stdout)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         if not lines:
             raise CommandError(result.stderr.strip() or "Privileged helper returned no response", result.returncode)
@@ -110,6 +170,7 @@ class PrivilegedClient:
                 engine: str = "io_uring") -> dict[str, Any]:
         if not partition.mountpoint:
             raise CommandError("Partition must be mounted before benchmarking")
+        self._check_launch()
         request = {
             "verb": "run-fio",
             "partition": partition.to_dict(),
@@ -122,10 +183,15 @@ class PrivilegedClient:
             "engine": engine,
         }
         with tempfile.TemporaryFile(mode="w+") as stderr_file:
-            process = subprocess.Popen(
-                [self.pkexec, self.helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=stderr_file, text=True, env=SAFE_ENV, shell=False, start_new_session=True,
-            )
+            try:
+                process = subprocess.Popen(
+                    [self.pkexec, self.helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=stderr_file, text=True, env=pkexec_env(), shell=False, start_new_session=True,
+                )
+            except FileNotFoundError as exc:
+                raise CommandError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+            except OSError as exc:
+                raise CommandError(f"Unable to launch pkexec: {exc}") from exc
             with self._process_lock:
                 self._process = process
             samples: list[dict[str, Any]] = []
@@ -160,7 +226,10 @@ class PrivilegedClient:
                 self._reap(process)
             if final is None:
                 stderr_file.seek(0)
-                raise CommandError(stderr_file.read().strip() or "Privileged fio helper stopped", returncode)
+                stderr_text = stderr_file.read().strip()
+                if returncode in (126, 127):
+                    raise self._pkexec_error(returncode, stderr_text)
+                raise CommandError(stderr_text or "Privileged fio helper stopped", returncode)
             if not final.get("ok"):
                 raise CommandError(final.get("error", "fio helper failed"), returncode)
             result = final["result"]
