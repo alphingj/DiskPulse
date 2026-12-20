@@ -23,6 +23,7 @@ install -d -m 0755 "$STAGE/DEBIAN" \
 cp -R "$ROOT/src/diskpulse" "$STAGE/usr/lib/python3/dist-packages/diskpulse"
 find "$STAGE/usr/lib/python3/dist-packages/diskpulse" -type d -name '__pycache__' -prune -exec rm -rf {} +
 find "$STAGE/usr/lib/python3/dist-packages/diskpulse" -type f -name '*.py[co]' -delete
+find "$STAGE/usr/lib/python3/dist-packages/diskpulse" -type f -exec chmod 0644 {} +
 
 install -m 0755 "$ROOT/packaging/diskpulse-pro" "$STAGE/usr/bin/diskpulse-pro"
 install -m 0755 "$ROOT/packaging/worker" "$STAGE/usr/libexec/diskpulse/worker"
