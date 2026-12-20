@@ -266,6 +266,8 @@ class SmartService:
                 raise
             except (RuntimeError, ValueError) as exc:
                 vlog(f"smartctl {device_path} type={device_type} failed: {exc}", prefix="smart")
+                if "timed out" in str(exc).lower():
+                    raise
                 errors.append(str(exc))
         raise SmartUnavailable("SMART unavailable over this bridge: " + (errors[-1] if errors else "unknown error"))
 
