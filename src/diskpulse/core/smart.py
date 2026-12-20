@@ -272,8 +272,8 @@ class SmartService:
         raise SmartUnavailable("SMART unavailable over this bridge: " + (errors[-1] if errors else "unknown error"))
 
     def start_self_test(self, device_path: str, test_type: str) -> dict[str, Any]:
-        if test_type not in ("short", "long"):
-            raise ValueError("Only short and long self-tests are supported")
+        if test_type not in ("short", "long", "conveyance"):
+            raise ValueError("Only short, long and conveyance self-tests are supported")
         vlog(f"starting {test_type} self-test on {device_path}", prefix="smart")
         if self.mock_report is not None:
             return {"status": "started", "type": test_type, "mock": True}
