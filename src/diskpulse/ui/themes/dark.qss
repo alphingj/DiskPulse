@@ -132,6 +132,7 @@ QTreeWidget#deviceTree {
     background: transparent;
     border: 0;
     outline: 0;
+    font-size: 9pt;
 }
 QTreeWidget#deviceTree::item {
     padding: 9px 6px;
