@@ -27,3 +27,14 @@ def test_preflight_cli_returns_nonzero_when_required_missing(monkeypatch, capsys
     assert "STUB" in capsys.readouterr().out
     monkeypatch.setattr(app_main, "preflight_report", lambda: ("STUB", []))
     assert app_main.main(["--preflight"]) == 0
+
+
+def test_check_dependencies_includes_helper_and_policy(monkeypatch):
+    monkeypatch.setattr(preflight, "DEPENDENCIES", ())
+    monkeypatch.setattr(preflight.os.path, "isfile", lambda path: path == preflight.POLICY_PATH)
+    monkeypatch.setattr(preflight.os, "access", lambda _path, _mode: False)
+    dependencies = {item.name: item for item in preflight.check_dependencies()}
+    assert dependencies["Helper"].required is True
+    assert dependencies["Helper"].available is False
+    assert dependencies["Polkit policy"].required is True
+    assert dependencies["Polkit policy"].available is True
