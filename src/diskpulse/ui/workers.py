@@ -102,7 +102,7 @@ class ReportThread(BaseThread):
         try:
             self.store.save_run(self.run)
             artifacts = self.generator.generate(self.run)
-            for kind in ("pdf", "json", "csv", "smart_csv"):
+            for kind in ("pdf", "json", "csv", "smart_csv", "html", "summary"):
                 self.store.add_artifact(self.run.id, kind, artifacts[kind])
             self.result.emit(artifacts)
         except Exception as exc:
@@ -198,7 +198,7 @@ class BatchThread(BaseThread):
                 run.dmesg = filter_dmesg(kernel, [item.node for item in device.flatten()], device.serial)
                 self.store.save_run(run)
                 artifacts = self.generator.generate(run)
-                for kind in ("pdf", "json", "csv", "smart_csv"):
+                for kind in ("pdf", "json", "csv", "smart_csv", "html", "summary"):
                     self.store.add_artifact(run.id, kind, artifacts[kind])
                 self.artifacts.append({"device": device.path, "artifacts": artifacts, "run_id": run.id})
                 self.log.emit(f"Completed {device.model}: {artifacts['pdf']}")
