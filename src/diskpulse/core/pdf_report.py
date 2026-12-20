@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from .charts import generate_charts
 from .log import vlog
 from .models import RunRecord
+from .risk import plain_verdict
 
 
 class ReportGenerationError(RuntimeError):
@@ -39,6 +40,8 @@ def _file_uri(path: str) -> str:
 def _verdict(run: RunRecord) -> list[str]:
     bullets = []
     if run.smart:
+        verdict = plain_verdict(run.smart)
+        bullets.append(f"{verdict['sentence']} {verdict['reason']}")
         if run.smart.findings:
             for finding in run.smart.findings[:2]:
                 bullets.append(f"{finding.title}: {finding.detail}")
@@ -142,6 +145,19 @@ class ReportGenerator:
         smart = run.smart.to_dict() if run.smart else None
         badge_class = "healthy" if smart and smart["badge"] == "HEALTHY" else "caution" if smart and smart["badge"] == "CAUTION" else "risk"
         recommendations = list(dict.fromkeys(item.recommendation for item in (run.smart.findings if run.smart else []) if item.recommendation))
+        if run.smart:
+            if run.smart.completeness.get("warning"):
+                recommendations.insert(0, run.smart.completeness["warning"])
+            for issue in run.smart.cable_issues:
+                if issue.get("recommendation"):
+                    recommendations.append(issue["recommendation"])
+            if run.smart.firmware_check.get("warning"):
+                recommendations.insert(0, run.smart.firmware_check.get("recommendation", "Update drive firmware."))
+            if run.smart.wear.get("remaining_life_percent") is not None:
+                recommendations.append(
+                    f"SSD wear estimate: {run.smart.wear['remaining_life_percent']}% remaining"
+                    + (f", estimated end {run.smart.wear['estimated_end_date']}" if run.smart.wear.get("estimated_end_date") else "")
+                )
         if run.device.usb and run.device.usb.bottleneck:
             recommendations.insert(0, "Connect this USB 3.x device to a blue/red USB 3.x port; the negotiated 480M link limits throughput to USB 2.0.")
         if not recommendations:
