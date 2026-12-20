@@ -22,8 +22,16 @@ class CommandError(RuntimeError):
         self.stderr = stderr
 
 
-class PolkitError(CommandError):
-    """Privileged launch or polkit authorization failure; do not retry."""
+class PrivilegedError(CommandError):
+    """Privileged launch, authorization or timeout failure; do not retry."""
+
+
+class PolkitError(PrivilegedError):
+    """Polkit authorization failure; do not retry."""
+
+
+class PrivilegedTimeoutError(PrivilegedError):
+    """Privileged helper timed out; do not retry."""
 
 
 @dataclass
