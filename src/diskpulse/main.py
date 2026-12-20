@@ -36,8 +36,30 @@ def headless_report(output_dir: Path | None) -> int:
     return 0
 
 
+def monitor_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="diskpulse-pro monitor")
+    parser.add_argument("--once", action="store_true", help="Run one SMART scan and exit")
+    parser.add_argument("--verbose", "-v", action="store_true")
+    args = parser.parse_args(argv)
+    set_verbose(args.verbose)
+    if not args.once:
+        parser.error("only --once is supported")
+    from .core.client import PrivilegedClient
+    from .core.discovery import DiscoveryService
+    from .core.monitor import run_once
+    from .core.smart import SmartService
+    from .core.storage import HistoryStore
+    client = PrivilegedClient()
+    result = run_once(DiscoveryService(), SmartService(client), HistoryStore())
+    print(json.dumps(result, indent=2))
+    return 1 if any(item.get("error") for item in result.get("results", [])) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "monitor":
+        return monitor_command(raw[1:])
+    args = parser().parse_args(raw)
     set_verbose(args.verbose)
     vlog(f"starting DiskPulse Pro args={vars(args)}")
     if args.preflight:
