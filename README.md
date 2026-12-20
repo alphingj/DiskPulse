@@ -140,6 +140,17 @@ Set `XDG_DATA_HOME` to relocate both. Report JSON preserves the complete run pay
 # Hardware-free PDF/JSON/CSV generation
 .venv/bin/diskpulse-pro --mock --headless-report --output-dir artifacts
 
+# Headless SMART scan: JSON, Prometheus metrics, exit codes 0/1/2
+.venv/bin/diskpulse-pro scan --json --all
+.venv/bin/diskpulse-pro scan --prometheus --all
+
+# Daily monitor once, or print systemd user service/timer units
+.venv/bin/diskpulse-pro monitor --once
+.venv/bin/diskpulse-pro monitor --print-systemd
+
+# Non-destructive read scan with latency and bad-block map
+.venv/bin/diskpulse-pro read-scan /dev/sdX --json
+
 # Offscreen UI journey: tabs, device switching, cancellation, benchmark, PDF, themes
 QT_QPA_PLATFORM=offscreen .venv/bin/diskpulse-pro --mock --selftest-ui
 
