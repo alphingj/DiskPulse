@@ -157,7 +157,7 @@ PYTHONPATH=src python3 -m diskpulse --mock
 
 | Symptom | What to do |
 |---|---|
-| Polkit authentication fails | Confirm a desktop polkit agent is running and the policy/helper paths match `install_deps.sh`. |
+| Polkit authentication fails | Run `diskpulse-pro --preflight` and `diskpulse-pro --verbose`. Confirm a desktop polkit agent is running (for example `polkit-gnome` or `lxpolkit`), the helper and policy are installed, and the app was launched from the desktop session rather than a stripped environment. Reinstall the `.deb` or re-run `install_deps.sh` if the helper or policy is missing. |
 | SMART is unavailable over USB | The helper tries native auto detection and a closed list of SAT/USB/NVMe bridge types. Some enclosures simply do not pass SMART through. |
 | USB speed is `480M` on a USB 3.x device | Move the device to a USB 3.x port and replace questionable cables or hubs. A 480M link is USB 2.0 and bottlenecks the drive. |
 | `fio` rejects direct I/O | Use a filesystem with `O_DIRECT` support. DiskPulse does not silently substitute buffered benchmarks. |
