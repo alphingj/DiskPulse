@@ -2,7 +2,7 @@
 """Closed-verb polkit helper. stdin/stdout carry newline-delimited JSON only.
 
 Only mount, umount, smartctl and dmesg retain root privileges. fio is
-always launched through setpriv as PKEXEC_UID and only targets a helper-created
+always launched through setpriv as PKEXEC_UID (or SUDO_UID in root mode) and only targets a helper-created
 regular file on a verified mounted partition.
 """
 from __future__ import annotations
@@ -71,12 +71,23 @@ def _request_partition(request: dict[str, Any]) -> DeviceInfo:
     return _find_device(str(data.get("path", "")), "part")
 
 
+def _invoking_uid() -> int:
+    raw = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or ""
+    try:
+        uid = int(raw)
+    except ValueError:
+        uid = 0
+    if uid <= 0:
+        raise RuntimeError(
+            "Refusing to run fio as root: PKEXEC_UID or SUDO_UID is missing"
+        )
+    return uid
+
+
 def _drop_user_args() -> list[str]:
     if os.geteuid() != 0:
         return []
-    uid = int(os.environ.get("PKEXEC_UID", ""))
-    if uid <= 0:
-        raise RuntimeError("Refusing to run fio as root: PKEXEC_UID is missing")
+    uid = _invoking_uid()
     gid = pwd.getpwuid(uid).pw_gid
     return ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups"]
 
@@ -182,7 +193,7 @@ def _smart(request: dict[str, Any]) -> dict[str, Any]:
     extra = request.get("args") or []
     if extra:
         if len(extra) != 2 or extra[0] != "-d" or extra[1] not in {
-            "sat", "usbjmicron", "usbsunplus", "jmb39x", "jmb39x-q",
+            "sat", "ata", "scsi", "nvme", "usbjmicron", "usbsunplus", "jmb39x", "jmb39x-q",
             "satajmicron", "usbasm1352r", "sntasmedia", "sntrealtek",
         }:
             raise ValueError("SMART device type is not allowed")
@@ -355,7 +366,7 @@ def _fio(request: dict[str, Any]) -> dict[str, Any]:
     engine = str(request.get("engine", "io_uring"))
     drop_args = _drop_user_args()  # fails closed before creating files if uid is invalid
     if os.geteuid() == 0:
-        uid = int(os.environ["PKEXEC_UID"])
+        uid = _invoking_uid()
         gid = pwd.getpwuid(uid).pw_gid
     else:
         uid, gid = os.getuid(), os.getgid()
