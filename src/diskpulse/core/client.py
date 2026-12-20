@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable
 
-from .exec import SAFE_ENV, CommandError
+from .exec import SAFE_ENV, CommandError, PolkitError
 from .log import vlog
 from .models import DeviceInfo, Sample
 
@@ -43,35 +43,41 @@ class PrivilegedClient:
 
     def _check_launch(self) -> None:
         if not os.path.exists(self.pkexec):
-            raise CommandError(
+            raise PolkitError(
                 f"pkexec not found at {self.pkexec}. Install polkit (pkexec) or run install_deps.sh."
             )
         if not os.path.exists(self.helper):
-            raise CommandError(
+            raise PolkitError(
                 f"Privileged helper not installed at {self.helper}. "
                 "Reinstall diskpulse-pro or run install_deps.sh."
             )
         if not os.access(self.helper, os.X_OK):
-            raise CommandError(f"Privileged helper is not executable: {self.helper}")
+            raise PolkitError(f"Privileged helper is not executable: {self.helper}")
         if self.helper == "/usr/libexec/diskpulse/worker":
             stat = os.stat(self.helper)
             if stat.st_uid != 0:
-                raise CommandError(
+                raise PolkitError(
                     f"Privileged helper must be owned by root: {self.helper}. "
                     "Reinstall diskpulse-pro or run install_deps.sh."
                 )
             if stat.st_mode & 0o022:
-                raise CommandError(
+                raise PolkitError(
                     f"Privileged helper must not be writable by group or others: {self.helper}. "
                     "Reinstall diskpulse-pro or run install_deps.sh."
                 )
 
-    def _pkexec_error(self, returncode: int, stderr: str, stdout: str = "") -> CommandError:
+    def _pkexec_error(self, returncode: int, stderr: str, stdout: str = "") -> PolkitError:
         detail = (stderr or stdout).strip()
         lower = detail.lower()
-        if returncode == 126:
+        if returncode == 126 or "request dismissed" in lower or "dismissed" in lower:
             message = "Polkit authentication was dismissed or cancelled."
-        elif "no authentication agent" in lower or "no agent" in lower:
+        elif (
+            "no authentication agent" in lower
+            or "no agent" in lower
+            or "textual authentication agent" in lower
+            or "controlling terminal" in lower
+            or "registering local authentication agent" in lower
+        ):
             message = (
                 "Polkit authentication failed: no authentication agent is available. "
                 "Start a desktop polkit agent (for example polkit-gnome or lxpolkit) and retry."
@@ -91,7 +97,7 @@ class PrivilegedClient:
             message = f"Polkit authentication failed (pkexec exit {returncode})."
         if detail:
             message += f" pkexec: {detail}"
-        return CommandError(message, returncode, detail)
+        return PolkitError(message, returncode, detail)
 
     def _call(self, request: dict[str, Any], timeout: int = 90) -> Any:
         self._check_launch()
@@ -105,9 +111,9 @@ class PrivilegedClient:
             vlog("pkexec timed out", prefix="pkexec")
             raise CommandError("Privileged helper timed out") from exc
         except FileNotFoundError as exc:
-            raise CommandError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+            raise PolkitError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
         except OSError as exc:
-            raise CommandError(f"Unable to launch pkexec: {exc}") from exc
+            raise PolkitError(f"Unable to launch pkexec: {exc}") from exc
         vlog(
             f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
             prefix="pkexec",
@@ -210,9 +216,9 @@ class PrivilegedClient:
                     stderr=stderr_file, text=True, env=pkexec_env(), shell=False, start_new_session=True,
                 )
             except FileNotFoundError as exc:
-                raise CommandError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
+                raise PolkitError(f"pkexec not found at {self.pkexec}. Install polkit (pkexec).") from exc
             except OSError as exc:
-                raise CommandError(f"Unable to launch pkexec: {exc}") from exc
+                raise PolkitError(f"Unable to launch pkexec: {exc}") from exc
             with self._process_lock:
                 self._process = process
             samples: list[dict[str, Any]] = []
