@@ -97,7 +97,7 @@ These are decisions, not questions. Each one exists because the literal brief ca
 │    ▼                                                                            │
 │  QThread workers (ui/workers.py)  ── wraps ──▶  core services                   │
 │    DiscoveryService · SmartService · BenchmarkService · ReportService           │
-│    JobRunner (single-flight, cancel, batch queue, phase progress)               │
+│    workers.py (QThread, single active job, cancel, sequential batch progress)    │
 │    storage.py (SQLite, WAL, ~/.local/share/diskpulse/history.db)                │
 └───────────────┬──────────────────────────────────────────┬──────────────────────┘
                 │ unprivileged subprocess                  │ pkexec
