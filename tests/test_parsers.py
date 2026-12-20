@@ -1,10 +1,14 @@
+import json
 from pathlib import Path
 
 import pytest
 
+from diskpulse.core import discovery
 from diskpulse.core.discovery import (
-    _usb3_capable, enrich_from_udev, parse_lsblk, parse_lsusb_tree, partition_role,
+    DiscoveryService, _usb3_capable, enrich_from_udev, parse_lsblk, parse_lsusb_tree,
+    partition_role,
 )
+from diskpulse.core.exec import CommandResult
 from diskpulse.core.smart import filter_dmesg, parse_smartctl
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -72,3 +76,36 @@ def test_smart_sata_identity_and_health_parsing():
 def test_dmesg_filter_uses_whole_device_names():
     lines = ["usb 2-2: reset", "sd 0:0:0:0: [sda] I/O error", "sd 0:0:0:0: [sdab] clean"]
     assert filter_dmesg(lines, ["sda"]) == lines[:2]
+
+
+def test_discovery_filters_loop_and_allows_helper_managed_data_mounts(monkeypatch):
+    payload = json.dumps({"blockdevices": [
+        {"name": "loop0", "path": "/dev/loop0", "type": "loop", "size": 1000,
+         "mountpoints": ["/snap/core"], "tran": None, "rota": True, "rm": False},
+        {"name": "sda", "path": "/dev/sda", "type": "disk", "size": 2000,
+         "mountpoints": [None], "tran": "sata", "rota": True, "rm": False,
+         "model": "Internal HDD", "serial": "S1", "children": [
+             {"name": "sda1", "path": "/dev/sda1", "type": "part", "size": 2000,
+              "fstype": "ext4", "mountpoints": ["/mnt/data"], "tran": None,
+              "rota": True, "rm": False},
+         ]},
+    ]})
+
+    def fake_run(args, **_kwargs):
+        if args[0] == "lsblk":
+            return CommandResult(args, 0, payload, "")
+        return CommandResult(args, 0, "", "")
+
+    class Stat:
+        f_bavail = 100
+        f_frsize = 4096
+        f_flag = 0
+
+    monkeypatch.setattr(discovery, "run_command", fake_run)
+    monkeypatch.setattr(discovery.os, "access", lambda *_args: False)
+    monkeypatch.setattr(discovery.os, "statvfs", lambda *_args: Stat())
+    devices = DiscoveryService().snapshot()
+    assert [item.path for item in devices] == ["/dev/sda"]
+    part = devices[0].children[0]
+    assert part.write_test_allowed is True
+    assert part.block_reason == ""
