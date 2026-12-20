@@ -83,7 +83,7 @@ Re-run `install_deps.sh` or upgrade the package after updating the application s
 4. Generate the PDF report or queue several disks for sequential benchmarks with separate reports.
 5. Open **History & Compare** to diff matching workloads and SMART scores from two saved runs.
 
-Polkit may prompt for authentication. Dismissing the prompt leaves read-only discovery available and reports the privileged-operation error in the UI.
+Polkit may prompt for authentication. Dismissing the prompt leaves read-only discovery available and reports the privileged-operation error in the UI. If authentication fails, run `diskpulse-pro --preflight` and `diskpulse-pro --verbose` to see the exact pkexec error.
 
 ### Benchmark presets
 
