@@ -62,6 +62,7 @@ class MainWindow(QMainWindow):
         self.active_thread = None
         self._threads: set = set()
         self._smart_loading: set[str] = set()
+        self._pending_smart: str | None = None
         self._discovery_thread = None
         self.settings = QSettings("DiskPulse", "DiskPulse Pro")
         self.dark = self.settings.value("darkTheme", True, type=bool)
@@ -586,7 +587,10 @@ class MainWindow(QMainWindow):
         self.results_table.set_results(self.results_cache.get(disk.path, []))
         self._show_smart(disk, self.smart_cache.get(disk.path))
         if disk.path not in self.smart_cache and disk.path not in self._smart_loading:
-            self._load_smart(disk)
+            if self._smart_loading:
+                self._pending_smart = disk.path
+            else:
+                self._load_smart(disk)
 
     def _update_overview(self, disk: DeviceInfo) -> None:
         self.overview_title.setText(disk.model)
@@ -668,9 +672,20 @@ class MainWindow(QMainWindow):
         state = "ok" if report.badge.value == "HEALTHY" else "busy" if report.badge.value == "CAUTION" else "error"
         self._set_status(f"SMART ready · {report.badge.value} · {report.score}/100", state)
         vlog(f"SMART ready {path} score={report.score} badge={report.badge.value}", prefix="ui")
+        self._start_pending_smart()
+
+    def _start_pending_smart(self) -> None:
+        pending = self._pending_smart
+        self._pending_smart = None
+        if not pending or pending in self.smart_cache or pending in self._smart_loading:
+            return
+        disk = next((item for item in self.devices if item.path == pending), None)
+        if disk:
+            self._load_smart(disk)
 
     def _smart_error(self, path: str, message: str) -> None:
         self._smart_loading.discard(path)
+        self._pending_smart = None
         vlog(f"SMART error {path}: {message}", prefix="ui")
         self._set_status(f"SMART unavailable on {path}", "error")
         self.log_console.appendPlainText(message)
