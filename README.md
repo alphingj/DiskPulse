@@ -134,6 +134,9 @@ Set `XDG_DATA_HOME` to relocate both. Report JSON preserves the complete run pay
 # Native UI with synthetic devices
 .venv/bin/diskpulse-pro --mock
 
+# Native UI with verbose terminal diagnostics
+.venv/bin/diskpulse-pro --verbose
+
 # Hardware-free PDF/JSON/CSV generation
 .venv/bin/diskpulse-pro --mock --headless-report --output-dir artifacts
 
