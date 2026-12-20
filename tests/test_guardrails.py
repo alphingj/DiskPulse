@@ -263,6 +263,15 @@ def test_helper_rejects_removed_nvme_verb():
         worker.dispatch({"verb": "nvme", "device": "/dev/nvme0n1"})
 
 
+def test_invoking_uid_accepts_sudo_uid_fallback(monkeypatch):
+    monkeypatch.delenv("PKEXEC_UID", raising=False)
+    monkeypatch.setenv("SUDO_UID", "1000")
+    assert worker._invoking_uid() == 1000
+    monkeypatch.delenv("SUDO_UID")
+    with pytest.raises(RuntimeError, match="PKEXEC_UID or SUDO_UID"):
+        worker._invoking_uid()
+
+
 def test_real_fio_runs_only_in_secure_temp_workspace(tmp_path, monkeypatch):
     part = partition(mountpoint=str(tmp_path))
     monkeypatch.setattr(worker, "_request_partition", lambda _request: part)
