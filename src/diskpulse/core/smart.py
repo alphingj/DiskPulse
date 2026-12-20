@@ -6,14 +6,14 @@ import re
 import time
 from typing import Any, Callable
 
-from .exec import PolkitError
+from .exec import PrivilegedError
 from .log import vlog
 from .models import (
     Badge, ErrorLogEntry, Finding, Severity, SmartAttribute, SmartReport,
 )
 
 BRIDGE_TYPES = (
-    "sat", "usbjmicron", "usbsunplus", "jmb39x", "jmb39x-q",
+    "sat", "ata", "scsi", "nvme", "usbjmicron", "usbsunplus", "jmb39x", "jmb39x-q",
     "satajmicron", "usbasm1352r", "sntasmedia", "sntrealtek",
 )
 
@@ -262,7 +262,7 @@ class SmartService:
                     prefix="smart",
                 )
                 return report
-            except PolkitError:
+            except PrivilegedError:
                 raise
             except (RuntimeError, ValueError) as exc:
                 vlog(f"smartctl {device_path} type={device_type} failed: {exc}", prefix="smart")
