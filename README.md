@@ -29,7 +29,7 @@ Add `--verbose` (or `-v`) to any command to stream detailed diagnostics to the t
 ### One-line install from the release package
 
 ```bash
-curl -fsSL https://github.com/alphingj/DiskPulse/releases/download/v1.0.1/diskpulse-pro_1.0.1_all.deb -o /tmp/diskpulse-pro.deb && sudo apt-get install -y /tmp/diskpulse-pro.deb
+curl -fsSL https://github.com/alphingj/DiskPulse/releases/download/v1.0.2/diskpulse-pro_1.0.2_all.deb -o /tmp/diskpulse-pro.deb && sudo apt-get install -y /tmp/diskpulse-pro.deb
 ```
 
 Equivalent self-updating installer (resolves the latest GitHub release):
