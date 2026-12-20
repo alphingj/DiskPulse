@@ -26,7 +26,7 @@ from diskpulse.core.risk import plain_verdict
 from diskpulse.core.smart import SmartService, filter_dmesg, parse_smartctl
 from diskpulse.core.storage import HistoryStore
 from diskpulse.core.temperature import temperature_analytics
-from diskpulse.core.trends import attribute_deltas
+from diskpulse.core.trends import attribute_deltas, predict_threshold
 from diskpulse.ui.themes.theme import apply_theme
 from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
 from diskpulse.ui.widgets.compare_view import CompareView
@@ -819,6 +819,25 @@ class MainWindow(QMainWindow):
                 days = None
         return attribute_deltas(previous, report, days=days)
 
+    def _failure_prediction(self, disk: DeviceInfo) -> float | None:
+        if not disk.serial:
+            return None
+        try:
+            history = self.store.smart_history(disk.serial)
+        except Exception:
+            return None
+        points = []
+        for entry in history:
+            smart = entry.get("smart") or {}
+            for attr in smart.get("attributes") or []:
+                if isinstance(attr, dict) and int(attr.get("id", -1)) == 5:
+                    points.append({
+                        "timestamp": entry.get("started_at"),
+                        "value": attr.get("raw_int", attr.get("raw", 0)),
+                    })
+                    break
+        return predict_threshold(points, 100)
+
     def _show_smart(self, disk: DeviceInfo, report: SmartReport | None) -> None:
         self.health_gauge.set_report(report)
         self.dmesg_view.setPlainText("\n".join(self.kernel_cache.get(disk.path, [])))
@@ -865,6 +884,13 @@ class MainWindow(QMainWindow):
             summary_lines.append(
                 f"SSD wear: {report.wear['remaining_life_percent']}% remaining"
                 + (f", estimated end {report.wear['estimated_end_date']}" if report.wear.get("estimated_end_date") else "")
+            )
+        weeks = self._failure_prediction(disk)
+        if weeks is not None:
+            summary_lines.append(
+                "Reallocated sectors are already at the threshold."
+                if weeks <= 0
+                else f"Reallocated sectors may reach 100 in about {weeks:g} weeks."
             )
         if report.firmware_check.get("warning"):
             summary_lines.append(f"Firmware: {report.firmware_check.get('reason', '')}")
