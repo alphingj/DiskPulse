@@ -565,3 +565,127 @@ USB hot-plug, real-drive benchmark, and WeasyPrint on a host where it loads.
   gauge and dark/light themes.
 - Deferred items remain explicitly out of scope: single-instance guard, `--debug`, separate toast
   widget, and `report_qt.html.j2`.
+
+---
+
+## 18. Feature roadmap (2026-12-21)
+
+Scope: 48 features from the user's list. **Deferred for later: 19 (wider hardware/cross-platform)
+and 49 (plugin API/community database).** Feature 8 (alerting infrastructure) is planned as a
+later big project. Keep all existing guardrails: no root GUI by default, closed-verb polkit helper,
+fail-closed direct I/O, no raw-device writes, `findmnt` verification, system-partition blocking,
+guaranteed cleanup, non-blocking UI, and commit/push after every file change.
+
+### 18.1 Shared architecture additions
+
+- `core/trends.py`: per-serial SMART history queries, attribute deltas, rates, failure prediction.
+- `core/risk.py`: vendor-aware decoding, failure-rate weights, plain-language verdict, completeness
+  warning, cable/link diagnostics, firmware warning list.
+- `core/monitor.py`: daily scan service, tray/notification integration, alert transports.
+- `core/scan.py`: full-surface read scan, latency heat map, bad-block export, counterfeit-capacity
+  check, SLC/throttle profile, filesystem checks.
+- `core/benchmark_ext.py`: QD scaling, mixed-ratio sweep, steady-state, thermal stress, workload
+  profiles, repeat/average, pause/resume/schedule, optional parallel runs.
+- `core/safety.py`: backup check, retire checklist, secure erase/sanitize, ddrescue handoff,
+  checksum verification.
+- `core/cli.py`: `scan --json --all`, exit codes `0/1/2`, Prometheus metrics.
+- `storage.py` migrations: SMART history by serial, temperature samples, scan results, alerts,
+  baselines, firmware warnings, settings.
+- UI: fleet dashboard, history graphs, glossary tooltips, full log viewer, beginner/expert modes,
+  first-run wizard, localization, report templates/branding.
+- Tests: unit + fixtures + offscreen smoke + CLI exit codes + migration tests for every feature.
+
+### 18.2 Phase 0: quick wins (3, 21, 27, 30, 46)
+
+- **3 Plain-language verdict box**: one sentence at top of report/UI, e.g. "Usable for non-critical
+  data; back up now; recheck in 14 days." Include short reason and next action.
+- **21 SMART attribute glossary tooltips**: hover text for every attribute: meaning, why it matters,
+  bad-value example.
+- **27 SMART data completeness warning**: detect USB bridge/RAID-hidden attributes and warn that a
+  clean report is not proof of health.
+- **30 Cable and connection diagnostics**: interpret UDMA CRC, SATA link-speed downgrade, USB link
+  renegotiation; say cable/port/drive likely fault.
+- **46 Beginner and expert modes**: beginner shows green/yellow/red verdict + advice; expert shows
+  raw values, fio parameters, logs.
+
+### 18.3 Phase 1: SMART intelligence and CLI (1, 2, 4, 5, 7, 20, 22, 23, 24)
+
+- **1 Trend-aware health scoring**: compare each attribute with previous saved run for same serial;
+  show `+0 since last scan` / `+66 in 9 days`.
+- **2 Failure-rate-based risk rating**: weight attributes 5, 187, 188, 197, 198 using published
+  fleet-failure data (e.g. Backblaze); use "elevated risk"/"monitor" instead of bare CRITICAL.
+- **4 Vendor-aware attribute decoding**: per-vendor tables for Seagate, WD, Toshiba, Samsung raw
+  values.
+- **5 SMART self-test control**: short, long, conveyance tests from GUI; progress + result log.
+- **7 Health history graph**: reallocated sectors, temperature, power-on hours over time per disk.
+- **20 CLI and scripting mode**: `diskpulse-pro scan --json --all`; exit codes 0 healthy, 1 warning,
+  2 critical; Prometheus metrics export.
+- **22 Full SMART log viewer**: ATA error log, self-test log, selective test log, NVMe error info
+  log; timestamps decoded against power-on hours.
+- **23 Pre-fail vs old-age classification**: separate attribute types in UI so Power_On_Hours does
+  not look as alarming as growing pending sectors.
+- **24 SCT temperature history**: read drive SCT temperature log for days of readings.
+
+### 18.4 Phase 2: differentiators (11, 12, 17, 40, 42)
+
+- **11 Full-surface read scan**: non-destructive read of every sector with latency heat map; bad
+  areas show slow/failed regions.
+- **12 Latency spike and consistency analysis**: p99.9 tail latency + stall detector.
+- **17 Baseline comparison against same model**: compare speeds with typical results for model;
+  "normal" or "40% below normal".
+- **40 Safe-to-retire checklist**: guided copy off, checksum verify, optional secure erase.
+- **42 Clone and imaging helper**: hand off to `ddrescue` with sensible defaults and progress view.
+
+### 18.5 Phase 3: monitoring, reporting and usability (6, 8, 9, 10, 16, 18, 25, 26, 28, 29, 45, 47, 48, 50)
+
+- **6 Background monitor with tray icon**: systemd user timer/service daily SMART scan + desktop
+  notification on change.
+- **8 Alerts by email, webhook or Telegram**: later big project; headless/NAS use.
+- **9 Temperature analytics**: flag time above safe limits; airflow recommendation.
+- **10 Failure prediction**: simple trend fit; "reallocated sectors pass threshold in about N weeks".
+- **16 Fleet dashboard**: all drives health, age, last scan, trend arrow.
+- **18 Shareable report options**: HTML export, redacted version (hide serials/mount paths),
+  printable one-page summary.
+- **25 SSD wear and endurance estimator**: Total LBAs Written + percentage used -> remaining life
+  and estimated end date at current write rate.
+- **26 Helium and vibration attributes**: decode enterprise HDD helium/shock/vibration attributes.
+- **28 Drive firmware check**: compare firmware with known-bad list; warn.
+- **29 Power-loss and unsafe shutdown tracking**: count unsafe shutdowns/power-cycle spikes over
+  time; point at PSU/cable.
+- **45 First-run guided wizard**: select drive, understand risks, safe scan, read result.
+- **47 Localization**: translate UI and PDF report.
+- **48 Report templates and branding**: company logo, customer name, notes, section selection.
+- **50 Automated testing and release pipeline**: CI on Debian/Ubuntu/Kali, hardware matrix,
+  Flatpak/AppImage, signed releases, update checker.
+
+### 18.6 Phase 4: benchmarking and data safety (13, 14, 15, 31-39, 41, 43, 44)
+
+- **13 Counterfeit-capacity check**: write/verify pattern across whole flash/SD space.
+- **14 SLC cache and throttling profile**: sustained sequential write on SSD; plot throughput falloff.
+- **15 Filesystem check integration**: read-only `e2fsck -n` or `btrfs scrub` result in report.
+- **31 Queue-depth scaling curve**: QD1-QD64 throughput/latency plot.
+- **32 Mixed-ratio sweep**: 100/0, 70/30, 50/50, 0/100 read/write mixes.
+- **33 Steady-state SSD test**: precondition then sustained performance (SNIA-style).
+- **34 Thermal stress test**: long load + temperature logging; throttling start/recovery.
+- **35 Real-workload profiles**: database, video editing, torrent, boot/load, backup presets.
+- **36 Multi-drive parallel benchmark**: optional simultaneous runs for shared-bus/controller
+  bottlenecks.
+- **37 Repeat-and-average runs**: N repeats with mean, standard deviation, outliers.
+- **38 Pause, resume and schedule**: pause/resume long tests; off-hours scheduling.
+- **39 One-click pre-test backup check**: warn if target partition has lots of data and no recent
+  backup detected.
+- **41 Secure erase and sanitize**: ATA Secure Erase, NVMe format, `blkdiscard` with strong
+  confirmation and media-safety guidance.
+- **43 Checksum verify tool**: hash folder before/after copy to catch silent corruption.
+- **44 Bad-block map export**: export sector regions from surface scans.
+
+### 18.7 Delivery order and gates
+
+1. Phase 0 quick wins first; each feature gets tests, docs, UI/CLI check, commit/push per file.
+2. Phase 1 SMART intelligence + CLI; add storage migrations and trend tests before UI graphs.
+3. Phase 2 differentiators; read-only scans first, destructive tools behind explicit confirmation.
+4. Phase 3 monitoring/reporting; alerting (8) last within phase.
+5. Phase 4 benchmarking/data safety; destructive operations require typed confirmation and
+   fail-closed target validation.
+6. Deferred: **19** (wider hardware/cross-platform) and **49** (plugin API/community database).
+   Revisit only after Phase 4 and explicit approval.
