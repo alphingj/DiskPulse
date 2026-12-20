@@ -5,6 +5,8 @@ import os
 import subprocess
 from dataclasses import dataclass
 
+from .log import vlog
+
 
 SAFE_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
@@ -32,6 +34,7 @@ def run_command(args: list[str], *, timeout: int = 30, check: bool = True,
                 input_text: str | None = None) -> CommandResult:
     if not args or not isinstance(args[0], str):
         raise ValueError("A command argv is required")
+    vlog(f"exec: {' '.join(args)}", prefix="exec")
     completed = subprocess.run(
         args,
         input=input_text,
@@ -43,6 +46,10 @@ def run_command(args: list[str], *, timeout: int = 30, check: bool = True,
         shell=False,
     )
     result = CommandResult(args, completed.returncode, completed.stdout, completed.stderr)
+    vlog(
+        f"exit={completed.returncode} stdout={completed.stdout!r} stderr={completed.stderr!r}",
+        prefix="exec",
+    )
     if check and completed.returncode:
         detail = completed.stderr.strip() or completed.stdout.strip()
         raise CommandError(f"{os.path.basename(args[0])} failed: {detail}",
