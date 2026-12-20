@@ -1,10 +1,12 @@
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
 from diskpulse.core.client import PrivilegedClient, pkexec_env
-from diskpulse.core.exec import CommandError, PolkitError
+from diskpulse.core.exec import CommandError, PolkitError, PrivilegedTimeoutError
 from diskpulse.core.smart import SmartService
 
 
@@ -97,3 +99,66 @@ def test_smart_service_does_not_retry_polkit_errors():
     with pytest.raises(PolkitError, match="Polkit authorization failed"):
         service.read("/dev/sdb")
     assert client.calls == 1
+
+
+def test_smart_service_does_not_retry_timeouts():
+    class Client:
+        calls = 0
+
+        def smart(self, _device, _args):
+            self.calls += 1
+            raise PrivilegedTimeoutError("Privileged helper timed out")
+
+    client = Client()
+    service = SmartService(client)
+    with pytest.raises(PrivilegedTimeoutError, match="timed out"):
+        service.read("/dev/sdb")
+    assert client.calls == 1
+
+
+def test_root_client_runs_helper_directly(tmp_path, monkeypatch):
+    helper = tmp_path / "worker"
+    helper.write_text("#!/bin/sh\n")
+    helper.chmod(0o755)
+    client = PrivilegedClient(helper=str(helper), pkexec="/nonexistent/pkexec")
+    monkeypatch.setattr("diskpulse.core.client.os.geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_UID", "1000")
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        captured["args"] = args
+        captured["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(args, 0, '{"ok": true, "result": {"version": 1}}\n', "")
+
+    monkeypatch.setattr("diskpulse.core.client.subprocess.run", fake_run)
+    assert client.probe() == {"version": 1}
+    assert captured["args"] == [str(helper)]
+    assert captured["env"]["SUDO_UID"] == "1000"
+
+
+def test_privileged_calls_are_serialized(tmp_path, monkeypatch):
+    helper = tmp_path / "worker"
+    helper.write_text("#!/bin/sh\n")
+    helper.chmod(0o755)
+    client = PrivilegedClient(helper=str(helper), pkexec=sys.executable)
+    active = 0
+    peak = 0
+    guard = threading.Lock()
+
+    def fake_run(args, **_kwargs):
+        nonlocal active, peak
+        with guard:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.05)
+        with guard:
+            active -= 1
+        return subprocess.CompletedProcess(args, 0, '{"ok": true, "result": {"version": 1}}\n', "")
+
+    monkeypatch.setattr("diskpulse.core.client.subprocess.run", fake_run)
+    threads = [threading.Thread(target=client.probe) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert peak == 1
