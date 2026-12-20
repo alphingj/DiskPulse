@@ -32,6 +32,7 @@ from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
 from diskpulse.ui.widgets.compare_view import CompareView
 from diskpulse.ui.widgets.device_sidebar import DeviceSidebar, capacity
 from diskpulse.ui.widgets.health_gauge import HealthGauge
+from diskpulse.ui.widgets.history_graph import HistoryGraph
 from diskpulse.ui.widgets.live_charts import LiveCharts
 from diskpulse.ui.widgets.results_table import ResultsTable
 from diskpulse.ui.widgets.smart_table import SmartTable
@@ -96,6 +97,7 @@ class MainWindow(QMainWindow):
         apply_theme(self._application(), self.dark)
         self.charts.set_dark(self.dark)
         self.compare_view.set_dark(self.dark)
+        self.history_graph.set_dark(self.dark)
         self.health_gauge.set_dark(self.dark)
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
@@ -532,6 +534,12 @@ class MainWindow(QMainWindow):
         runs_card.setMinimumHeight(260)
         layout.addWidget(runs_card, 1)
 
+        history_card = Card("Health history", "Reallocated sectors, temperature and power-on hours per disk.")
+        self.history_graph = HistoryGraph()
+        history_card.addWidget(self.history_graph, 1)
+        history_card.setMinimumHeight(260)
+        layout.addWidget(history_card, 1)
+
         compare_card = Card("Compare runs", "Match workloads by preset and phase name.")
         selectors = QHBoxLayout()
         selectors.setSpacing(10)
@@ -655,6 +663,7 @@ class MainWindow(QMainWindow):
         self._update_overview(disk)
         self.results_table.set_results(self.results_cache.get(disk.path, []))
         self._show_smart(disk, self.smart_cache.get(disk.path))
+        self._refresh_history_graph()
         if disk.path not in self.smart_cache and disk.path not in self._smart_loading:
             if self._smart_loading:
                 self._pending_smart = disk.path
@@ -1022,6 +1031,19 @@ class MainWindow(QMainWindow):
             vlog(f"opening report {self.last_report}", prefix="ui")
             QProcess.startDetached("xdg-open", [self.last_report])
 
+    def _refresh_history_graph(self) -> None:
+        if not hasattr(self, "history_graph"):
+            return
+        disk = self.selected_disk() or (self.devices[0] if self.devices else None)
+        if not disk or not disk.serial:
+            self.history_graph.set_history([])
+            return
+        try:
+            entries = self.store.smart_history(disk.serial)
+        except Exception:
+            entries = []
+        self.history_graph.set_history(entries)
+
     def refresh_history(self) -> None:
         try:
             rows = self.store.list_runs()
@@ -1049,6 +1071,7 @@ class MainWindow(QMainWindow):
             self.run_b.setCurrentIndex(1)
         self.history_table.resizeRowsToContents()
         self.refresh_fleet()
+        self._refresh_history_graph()
 
     def compare_runs(self) -> None:
         first, second = self.run_a.currentData(), self.run_b.currentData()
@@ -1130,6 +1153,7 @@ class MainWindow(QMainWindow):
         apply_theme(self._application(), self.dark)
         self.charts.set_dark(self.dark)
         self.compare_view.set_dark(self.dark)
+        self.history_graph.set_dark(self.dark)
         self.health_gauge.set_dark(self.dark)
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
