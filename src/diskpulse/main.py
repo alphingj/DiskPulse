@@ -49,8 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         vlog("running headless mock report")
         return headless_report(args.output_dir)
     if os.geteuid() == 0:
-        print("DiskPulse Pro must not run as root. Start it as your desktop user; pkexec handles privileged operations.", file=sys.stderr)
-        return 2
+        vlog("running as root; privileged helper will run directly", prefix="diskpulse")
+        print("DiskPulse Pro is running as root. The helper will run directly; fio still drops to SUDO_UID when available.", file=sys.stderr)
     if args.selftest_ui and os.environ.get("QT_QPA_PLATFORM") is None:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt6.QtWidgets import QApplication
