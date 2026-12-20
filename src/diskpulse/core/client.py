@@ -6,6 +6,7 @@ import os
 import signal
 import select
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -50,7 +51,13 @@ class PrivilegedClient:
         return os.geteuid() == 0
 
     def _command(self) -> list[str]:
-        return [self.helper] if self._is_root() else [self.pkexec, self.helper]
+        if self._is_root():
+            return [self.helper]
+        command = [self.pkexec]
+        if not sys.stdin.isatty():
+            command.append("--disable-internal-agent")
+        command.append(self.helper)
+        return command
 
     def _launch_env(self) -> dict[str, str]:
         if self._is_root():
