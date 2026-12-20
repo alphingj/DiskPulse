@@ -139,6 +139,8 @@ class PrivilegedClient:
         command = self._command()
         env = self._launch_env()
         vlog(f"{' '.join(command)} request={json.dumps(request)}", prefix="privileged")
+        if not self._is_root() and sys.stdin.isatty():
+            vlog("polkit may prompt in this terminal; enter your password there", prefix="privileged")
         try:
             with _PRIVILEGED_LOCK:
                 result = subprocess.run(
@@ -250,6 +252,8 @@ class PrivilegedClient:
         }
         with _PRIVILEGED_LOCK, tempfile.TemporaryFile(mode="w+") as stderr_file:
             vlog(f"{' '.join(command)} fio request={json.dumps(request)}", prefix="privileged")
+            if not self._is_root() and sys.stdin.isatty():
+                vlog("polkit may prompt in this terminal; enter your password there", prefix="privileged")
             try:
                 process = subprocess.Popen(
                     command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
