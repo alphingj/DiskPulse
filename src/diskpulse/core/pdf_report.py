@@ -12,6 +12,7 @@ from urllib.parse import quote
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from .charts import generate_charts
+from .log import vlog
 from .models import RunRecord
 
 
@@ -152,8 +153,10 @@ class ReportGenerator:
                                charts=chart_paths, dmesg=run.dmesg, badge_class=badge_class,
                                renderer_note=renderer_note)
         try:
+            vlog(f"rendering PDF with WeasyPrint: {pdf_path}", prefix="report")
             self._weasyprint_pdf(html, pdf_path, str(directory))
         except Exception as weasy_error:
+            vlog(f"WeasyPrint unavailable ({weasy_error}); using Qt PDF fallback", prefix="report")
             try:
                 renderer_note = f"Qt PDF fallback (WeasyPrint unavailable: {weasy_error})"
                 html = template.render(run=run.to_dict(), device=run.device.to_dict(), smart=smart,
@@ -163,6 +166,7 @@ class ReportGenerator:
                                        renderer_note=renderer_note)
                 self._qt_pdf(html, pdf_path)
             except Exception as qt_error:
+                vlog(f"Qt PDF fallback failed: {qt_error}", prefix="report")
                 raise ReportGenerationError(f"Both PDF renderers failed: {weasy_error}; {qt_error}") from qt_error
         payload = {"schema_version": 1, "run": run.to_dict(), "renderer": renderer_note}
         json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -181,5 +185,7 @@ class ReportGenerator:
             for item in (run.smart.attributes if run.smart else []):
                 writer.writerow({"id": item.id, "name": item.name, "value": item.value, "worst": item.worst,
                                  "threshold": item.threshold, "raw": item.raw, "severity": item.severity.value})
-        return {"pdf": str(pdf_path), "json": str(json_path), "csv": str(csv_path),
-                "smart_csv": str(smart_csv_path), "renderer": renderer_note, "charts": charts}
+        artifacts = {"pdf": str(pdf_path), "json": str(json_path), "csv": str(csv_path),
+                     "smart_csv": str(smart_csv_path), "renderer": renderer_note, "charts": charts}
+        vlog(f"report artifacts: {artifacts}", prefix="report")
+        return artifacts
