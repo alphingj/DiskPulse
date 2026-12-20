@@ -55,10 +55,52 @@ def monitor_command(argv: list[str]) -> int:
     return 1 if any(item.get("error") for item in result.get("results", [])) else 0
 
 
+def scan_command(argv: list[str]) -> int:
+    from .core.cli import (
+        exit_code_for_reports, format_json, parse_scan_args, prometheus_metrics, scan_all,
+    )
+    args = parse_scan_args(argv)
+    set_verbose(args["verbose"])
+    if not args["all"] and not args["devices"]:
+        print("Specify --all or one or more device paths", file=sys.stderr)
+        return 2
+    from .core.client import PrivilegedClient
+    from .core.discovery import DiscoveryService
+    from .core.smart import SmartService
+    from .core.storage import HistoryStore
+    devices = DiscoveryService().snapshot()
+    if not args["all"]:
+        wanted = set(args["devices"])
+        devices = [
+            device for device in devices
+            if device.path in wanted or any(child.path in wanted for child in device.children)
+        ]
+    reports = scan_all(devices, SmartService(PrivilegedClient()), HistoryStore())
+    if args["prometheus"]:
+        output = prometheus_metrics(reports)
+    elif args["json"]:
+        output = format_json(reports)
+    else:
+        lines = []
+        for report in reports:
+            lines.append(
+                f"{report.get('device_path', '')} {report.get('severity', 'INFO')} "
+                f"score={report.get('score')} {report.get('error', '')}".rstrip()
+            )
+        output = "\n".join(lines)
+    if args["output"]:
+        Path(args["output"]).write_text(output, encoding="utf-8")
+    else:
+        print(output)
+    return exit_code_for_reports(reports)
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "monitor":
         return monitor_command(raw[1:])
+    if raw and raw[0] == "scan":
+        return scan_command(raw[1:])
     args = parser().parse_args(raw)
     set_verbose(args.verbose)
     vlog(f"starting DiskPulse Pro args={vars(args)}")
