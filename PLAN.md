@@ -552,7 +552,11 @@ USB hot-plug, real-drive benchmark, and WeasyPrint on a host where it loads.
   authentication, missing agent, unauthorized action and missing helper. Preflight also checks the
   installed helper and polkit policy. The policy allows `auth_admin_keep` for any/inactive/active
   sessions so inactive or remote sessions can still authenticate, and SMART no longer retries all
-  bridge types after a polkit authorization failure.
+  bridge types after a polkit authorization failure. Privileged calls are serialized so concurrent
+  prompts cannot collide with `No session for cookie`; root mode runs the helper directly and drops
+  `fio` to `SUDO_UID` when available. Loop/ram devices are hidden, internal SATA/SAS/NVMe disks are
+  scanned with `auto`/`sat`/`ata`/`scsi`/`nvme` fallbacks, and helper-managed write tests are allowed
+  on mounted data partitions even when the mountpoint is not user-writable.
 - `--verbose` / `-v` streams startup arguments, discovery, pkexec requests/responses, subprocess
   output, SMART reads, benchmark phases, worker lifecycle, history writes and report paths to the
   terminal.
