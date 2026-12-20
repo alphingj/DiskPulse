@@ -43,3 +43,21 @@ def test_smart_tab_displays_self_test_log_and_remaining_progress(app, tmp_path):
         assert window.selftest_remaining.text() == "60% remaining"
     finally:
         window.close()
+
+
+def test_beginner_mode_hides_raw_smart_tables(app, tmp_path):
+    window = MainWindow(mock=True, store=HistoryStore(tmp_path / "history.db"),
+                        report_generator=ReportGenerator(tmp_path / "reports"))
+    try:
+        window.expert_mode = True
+        window._apply_mode()
+        assert not window.smart_table.isHidden()
+        window.toggle_mode()
+        assert window.expert_mode is False
+        assert window.smart_table.isHidden()
+        assert window.log_console.isHidden()
+        window.toggle_mode()
+        assert window.expert_mode is True
+        assert not window.smart_table.isHidden()
+    finally:
+        window.close()
