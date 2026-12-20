@@ -22,6 +22,17 @@ def test_all_five_presets_generate_expected_workloads():
     assert all(phase.rw == "randrw" and phase.rwmixread == 70 for phase in mixed)
 
 
+def test_extended_presets_generate_expected_workloads():
+    assert len(build_phases("QD Scaling")) == 7
+    assert len(build_phases("Mixed Ratio")) == 4
+    assert len(build_phases("Steady State")) == 4
+    assert len(build_phases("Thermal Stress")) == 3
+    for name in ("Database", "Video Editing", "Torrent", "Boot Load", "Backup"):
+        phases = build_phases(name)
+        assert phases
+        assert all(phase.preset == name for phase in phases)
+
+
 def test_fio_json_units_and_latency_percentiles():
     phase = BenchmarkPhase("Quick Standard", "sequential_write", "write", "1M")
     result = parse_fio_json(FIXTURE.read_text(), phase)
