@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 from dataclasses import dataclass
 
 from .exec import run_command
+
+HELPER_PATH = "/usr/libexec/diskpulse/worker"
+POLICY_PATH = "/usr/share/polkit-1/actions/com.diskpulse.worker.policy"
 
 
 @dataclass
@@ -47,6 +51,10 @@ def check_dependencies() -> list[Dependency]:
             except (OSError, RuntimeError):
                 pass
         results.append(Dependency(item.name, item.binary, item.required, path, version))
+    helper_ok = os.path.isfile(HELPER_PATH) and os.access(HELPER_PATH, os.X_OK)
+    results.append(Dependency("Helper", HELPER_PATH, True, HELPER_PATH if helper_ok else ""))
+    policy_ok = os.path.isfile(POLICY_PATH)
+    results.append(Dependency("Polkit policy", POLICY_PATH, True, POLICY_PATH if policy_ok else ""))
     return results
 
 
