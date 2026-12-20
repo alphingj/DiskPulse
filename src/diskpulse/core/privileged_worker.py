@@ -211,7 +211,7 @@ def _smart(request: dict[str, Any]) -> dict[str, Any]:
 def _selftest(request: dict[str, Any]) -> dict[str, Any]:
     device = _validated_device(str(request.get("device", "")))
     test_type = str(request.get("type", ""))
-    if test_type not in ("short", "long"):
+    if test_type not in ("short", "long", "conveyance"):
         raise ValueError("Invalid self-test type")
     result = run_command([SMARTCTL_BIN, "-j", "-t", test_type, device], check=False, timeout=30)
     if result.returncode & 3:
