@@ -191,6 +191,26 @@ class HistoryStore:
             raise KeyError(run_id)
         return json.loads(row["payload_json"])
 
+    def smart_history(self, serial: str) -> list[dict[str, Any]]:
+        query = (
+            "SELECT r.id, r.started_at, s.score, s.badge, s.temp_c, s.power_on_hours, s.raw_json "
+            "FROM runs r JOIN devices d ON d.id=r.device_id "
+            "JOIN smart_snapshots s ON s.run_id=r.id "
+            "WHERE d.serial=? ORDER BY r.started_at ASC"
+        )
+        with self.connect() as connection:
+            rows = connection.execute(query, (serial,)).fetchall()
+        history: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            raw = item.pop("raw_json", "{}")
+            try:
+                item["smart"] = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                item["smart"] = {}
+            history.append(item)
+        return history
+
     def compare_runs(self, first_id: str, second_id: str) -> dict[str, Any]:
         first, second = self.get_run(first_id), self.get_run(second_id)
         second_metrics = {(item["phase"]["preset"], item["phase"]["name"]): item
