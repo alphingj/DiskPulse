@@ -22,6 +22,8 @@ Generate the same executive report without opening a window:
 
 The command prints the PDF, JSON, benchmark CSV, SMART CSV, chart paths, and renderer used.
 
+Add `--verbose` (or `-v`) to any command to stream detailed diagnostics to the terminal: startup arguments, discovery results, pkexec requests and responses, subprocess output, SMART reads, benchmark phases, worker lifecycle and report paths.
+
 ## Install on Debian, Kali, or Ubuntu
 
 ### One-line install from the release package
