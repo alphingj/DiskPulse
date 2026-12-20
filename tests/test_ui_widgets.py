@@ -61,3 +61,17 @@ def test_beginner_mode_hides_raw_smart_tables(app, tmp_path):
         assert not window.smart_table.isHidden()
     finally:
         window.close()
+
+
+def test_fleet_tab_lists_devices(app, tmp_path):
+    window = MainWindow(mock=True, store=HistoryStore(tmp_path / "history.db"),
+                        report_generator=ReportGenerator(tmp_path / "reports"))
+    try:
+        devices = mock_devices()
+        window.devices = devices
+        window.smart_cache[devices[0].path] = mock_smart(devices[0].path)
+        window.refresh_fleet()
+        assert window.fleet_table.rowCount() == 2
+        assert window.fleet_table.item(0, 0).text() == devices[0].path
+    finally:
+        window.close()
