@@ -96,12 +96,13 @@ class ReportGenerator:
         global _QT_APP
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtCore import QMarginsF, QSizeF
-        from PyQt6.QtGui import QGuiApplication, QPageLayout, QPageSize, QPdfWriter, QTextDocument
-        app = QGuiApplication.instance()
+        from PyQt6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
         if app is None:
             # Keep one application alive for all headless reports. Destroying it
             # between pages can delete unrelated QThread workers in batch mode.
-            _QT_APP = QGuiApplication([])
+            _QT_APP = QApplication([])
             app = _QT_APP
         writer = QPdfWriter(str(output))
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
