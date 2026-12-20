@@ -39,11 +39,18 @@ def headless_report(output_dir: Path | None) -> int:
 def monitor_command(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="diskpulse-pro monitor")
     parser.add_argument("--once", action="store_true", help="Run one SMART scan and exit")
+    parser.add_argument("--print-systemd", action="store_true", help="Print systemd user service and timer units")
     parser.add_argument("--verbose", "-v", action="store_true")
     args = parser.parse_args(argv)
     set_verbose(args.verbose)
+    if args.print_systemd:
+        from .core.monitor import systemd_unit_files
+        units = systemd_unit_files()
+        print(units["service"])
+        print(units["timer"])
+        return 0
     if not args.once:
-        parser.error("only --once is supported")
+        parser.error("only --once or --print-systemd is supported")
     from .core.client import PrivilegedClient
     from .core.discovery import DiscoveryService
     from .core.monitor import run_once
@@ -53,6 +60,32 @@ def monitor_command(argv: list[str]) -> int:
     result = run_once(DiscoveryService(), SmartService(client), HistoryStore())
     print(json.dumps(result, indent=2))
     return 1 if any(item.get("error") for item in result.get("results", [])) else 0
+
+
+def read_scan_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="diskpulse-pro read-scan")
+    parser.add_argument("device", help="Device or file to read")
+    parser.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    parser.add_argument("--max-bytes", type=int, default=None)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--output", default=None)
+    args = parser.parse_args(argv)
+    from .core.scan import bad_block_map, read_scan
+    result = read_scan(args.device, chunk_bytes=args.chunk_bytes, max_bytes=args.max_bytes)
+    result["bad_blocks"] = bad_block_map(result)
+    if args.json:
+        output = json.dumps(result, indent=2)
+    else:
+        output = (
+            f"{result['device_path']}: read {result['bytes_read']} bytes in {result['chunks']} chunks; "
+            f"p99={result['p99_ms']} ms p99.9={result['p999_ms']} ms; "
+            f"slow={len(result['slow_regions'])} failed={len(result['failed_regions'])}"
+        )
+    if args.output:
+        Path(args.output).write_text(output, encoding="utf-8")
+    else:
+        print(output)
+    return 2 if result["failed_regions"] else 0
 
 
 def scan_command(argv: list[str]) -> int:
@@ -101,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
         return monitor_command(raw[1:])
     if raw and raw[0] == "scan":
         return scan_command(raw[1:])
+    if raw and raw[0] == "read-scan":
+        return read_scan_command(raw[1:])
     args = parser().parse_args(raw)
     set_verbose(args.verbose)
     vlog(f"starting DiskPulse Pro args={vars(args)}")
