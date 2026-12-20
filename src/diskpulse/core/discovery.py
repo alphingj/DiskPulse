@@ -7,6 +7,7 @@ import re
 from typing import Any, Callable
 
 from .exec import run_command
+from .log import vlog
 from .models import DeviceInfo, UsbInfo
 
 LSBLK_COLUMNS = (
@@ -172,9 +173,11 @@ class DiscoveryService:
 
     def snapshot(self) -> list[DeviceInfo]:
         if self.mock_devices is not None:
+            vlog(f"mock discovery returned {len(self.mock_devices)} devices", prefix="discovery")
             return self.mock_devices
         result = run_command(["lsblk", "-J", "-b", "-o", LSBLK_COLUMNS])
         devices = parse_lsblk(result.stdout)
+        vlog(f"lsblk discovered {len(devices)} physical devices", prefix="discovery")
         try:
             usb_entries = parse_lsusb_tree(run_command(["lsusb", "-t"], check=False).stdout)
         except OSError:
@@ -187,8 +190,8 @@ class DiscoveryService:
                 ).stdout
                 props = dict(line.split("=", 1) for line in props_text.splitlines() if "=" in line)
                 enrich_from_udev(device, props, usb_entries)
-            except OSError:
-                pass
+            except OSError as exc:
+                vlog(f"udevadm unavailable for {device.path}: {exc}", prefix="discovery")
             if device.type == "part" and device.mountpoint:
                 try:
                     stat = os.statvfs(device.mountpoint)
@@ -201,6 +204,11 @@ class DiscoveryService:
                     device.block_reason = str(exc)
             elif device.type == "part" and not device.block_reason:
                 device.block_reason = "Partition is not mounted"
+            vlog(
+                f"{device.path} type={device.type} model={device.model!r} role={device.role} "
+                f"mount={device.mountpoint or '-'} allowed={device.write_test_allowed}",
+                prefix="discovery",
+            )
         return devices
 
 
