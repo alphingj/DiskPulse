@@ -10,19 +10,30 @@ from diskpulse.core.models import Sample
 class LiveCharts(QWidget):
     def __init__(self):
         super().__init__()
-        self.throughput = pg.PlotWidget(title="Live throughput")
+        self.dark = True
+        self.throughput = pg.PlotWidget(title="Throughput")
         self.throughput.setLabel("left", "MB/s")
         self.throughput.setLabel("bottom", "Interval", "s")
-        self.throughput.showGrid(x=True, y=True, alpha=0.2)
-        self.latency = pg.PlotWidget(title="Live completion latency")
+        self.throughput.showGrid(x=True, y=True, alpha=0.15)
+        self.throughput.setMenuEnabled(False)
+        self.throughput.setMouseEnabled(False, False)
+        self.throughput.hideButtons()
+        self.throughput.setMinimumHeight(220)
+        self.latency = pg.PlotWidget(title="Completion latency")
         self.latency.setLabel("left", "ms")
         self.latency.setLabel("bottom", "Interval", "s")
-        self.latency.showGrid(x=True, y=True, alpha=0.2)
+        self.latency.showGrid(x=True, y=True, alpha=0.15)
+        self.latency.setMenuEnabled(False)
+        self.latency.setMouseEnabled(False, False)
+        self.latency.hideButtons()
+        self.latency.setMinimumHeight(220)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
         layout.addWidget(self.throughput)
         layout.addWidget(self.latency)
         self.clear()
+        self.set_dark(True)
 
     def clear(self) -> None:
         self._x: list[float] = []
@@ -30,8 +41,8 @@ class LiveCharts(QWidget):
         self._lat: list[float] = []
         self.throughput.clear()
         self.latency.clear()
-        self._bw_line = self.throughput.plot(pen=pg.mkPen("#2f9bd7", width=2), name="Throughput")
-        self._lat_line = self.latency.plot(pen=pg.mkPen("#e8a33d", width=2), name="Latency")
+        self._bw_line = self.throughput.plot(pen=pg.mkPen("#2dd4bf", width=2), name="Throughput")
+        self._lat_line = self.latency.plot(pen=pg.mkPen("#f5b942", width=2), name="Latency")
 
     def add_sample(self, sample: Sample) -> None:
         self._x.append(sample.t_ms / 1000)
@@ -43,10 +54,16 @@ class LiveCharts(QWidget):
         self._lat_line.setData(self._x, self._lat)
 
     def set_dark(self, dark: bool) -> None:
-        color = "#dce5ed" if dark else "#17212b"
-        background = "#151b23" if dark else "#ffffff"
-        for chart in (self.throughput, self.latency):
+        self.dark = dark
+        color = "#e8f0f7" if dark else "#14202b"
+        muted = "#8ea3b7" if dark else "#5f7387"
+        background = "#111821" if dark else "#ffffff"
+        for chart, title in ((self.throughput, "Throughput"), (self.latency, "Completion latency")):
             chart.setBackground(background)
-            chart.getAxis("left").setTextPen(color)
-            chart.getAxis("bottom").setTextPen(color)
-            chart.setTitle(chart.plotItem.titleLabel.text, color=color)
+            chart.setTitle(title, color=color)
+            for axis_name in ("left", "bottom"):
+                axis = chart.getAxis(axis_name)
+                axis.setTextPen(color)
+                axis.setPen(pg.mkPen(muted))
+        self._bw_line.setPen(pg.mkPen("#2dd4bf" if dark else "#0f8f7a", width=2))
+        self._lat_line.setPen(pg.mkPen("#f5b942" if dark else "#b7791f", width=2))
