@@ -51,7 +51,7 @@ class SmartTable(QTableWidget):
             glossary = glossary_for(attr.id)
             decoded = decode_attribute(self._vendor, attr.id, attr.raw_int, attr.raw)
             tooltip = (
-                f"{glossary['name']}: {glossary['meaning']}\n"
+                f"{glossary['name']} ({glossary.get('class', 'informational')}): {glossary['meaning']}\n"
                 f"Why: {glossary['why']}\n"
                 f"Bad value: {glossary['bad_value']}\n"
                 f"Decoded: {decoded.get('interpretation', '')}"
