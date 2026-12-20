@@ -1,7 +1,10 @@
 import subprocess
 import sys
 
-from diskpulse.core.client import PrivilegedClient
+import pytest
+
+from diskpulse.core.client import PrivilegedClient, pkexec_env
+from diskpulse.core.exec import CommandError
 
 
 def test_client_reap_escalates_and_clears_process_handle():
@@ -14,3 +17,67 @@ def test_client_reap_escalates_and_clears_process_handle():
     client._reap(process)
     assert process.poll() is not None
     assert client._process is None
+
+
+def test_pkexec_env_preserves_desktop_session_and_scrubs_secrets(monkeypatch):
+    monkeypatch.setenv("DISPLAY", ":1")
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    monkeypatch.setenv("SECRET_TOKEN", "do-not-leak")
+    env = pkexec_env()
+    assert env["DISPLAY"] == ":1"
+    assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/run/user/1000/bus"
+    assert env["XDG_RUNTIME_DIR"] == "/run/user/1000"
+    assert "SECRET_TOKEN" not in env
+    assert env["PATH"] == "/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def test_client_reports_missing_helper(tmp_path):
+    client = PrivilegedClient(helper=str(tmp_path / "missing-worker"), pkexec=sys.executable)
+    with pytest.raises(CommandError, match="Privileged helper not installed"):
+        client.probe()
+
+
+def test_client_maps_pkexec_errors(tmp_path, monkeypatch):
+    helper = tmp_path / "worker"
+    helper.write_text("#!/bin/sh\n")
+    helper.chmod(0o755)
+    client = PrivilegedClient(helper=str(helper), pkexec=sys.executable)
+
+    def fake_run(*_args, **_kwargs):
+        return subprocess.CompletedProcess([], 126, "", "Error executing command as another user: Dismissed")
+
+    monkeypatch.setattr("diskpulse.core.client.subprocess.run", fake_run)
+    with pytest.raises(CommandError, match="dismissed or cancelled"):
+        client.probe()
+
+    monkeypatch.setattr(
+        "diskpulse.core.client.subprocess.run",
+        lambda *_a, **_k: subprocess.CompletedProcess([], 127, "", "No authentication agent found"),
+    )
+    with pytest.raises(CommandError, match="no authentication agent is available"):
+        client.probe()
+
+    monkeypatch.setattr(
+        "diskpulse.core.client.subprocess.run",
+        lambda *_a, **_k: subprocess.CompletedProcess([], 127, "", "Error executing command as another user: Not authorized"),
+    )
+    with pytest.raises(CommandError, match="not authorized"):
+        client.probe()
+
+
+def test_client_passes_session_env_to_pkexec(tmp_path, monkeypatch):
+    helper = tmp_path / "worker"
+    helper.write_text("#!/bin/sh\n")
+    helper.chmod(0o755)
+    client = PrivilegedClient(helper=str(helper), pkexec=sys.executable)
+    monkeypatch.setenv("DISPLAY", ":7")
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(args, 0, '{"ok": true, "result": {"version": 1}}\n', "")
+
+    monkeypatch.setattr("diskpulse.core.client.subprocess.run", fake_run)
+    assert client.probe() == {"version": 1}
+    assert captured["env"]["DISPLAY"] == ":7"
