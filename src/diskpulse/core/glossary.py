@@ -163,14 +163,27 @@ ATTRIBUTE_GLOSSARY: dict[int, dict[str, str]] = {
 }
 
 
+ATTRIBUTE_CLASS: dict[int, str] = {
+    5: "pre-fail", 187: "pre-fail", 188: "pre-fail", 197: "pre-fail",
+    198: "pre-fail", 199: "pre-fail", 196: "pre-fail",
+    9: "old-age", 12: "old-age", 193: "old-age", 174: "old-age",
+    191: "old-age", 192: "old-age",
+    194: "informational", 190: "informational", 22: "informational",
+    177: "wear", 233: "wear", 241: "wear", 242: "wear",
+}
+
+
 def glossary_for(attr_id: int) -> dict[str, Any]:
     """Return a copy of the glossary entry for an attribute id."""
     entry = ATTRIBUTE_GLOSSARY.get(attr_id)
     if entry is not None:
-        return dict(entry)
+        result = dict(entry)
+        result["class"] = ATTRIBUTE_CLASS.get(attr_id, "informational")
+        return result
     return {
         "name": f"Attribute {attr_id}",
         "meaning": "No glossary entry is available for this attribute.",
         "why": "Unknown attributes may be vendor-specific.",
         "bad_value": "Varies by vendor.",
+        "class": ATTRIBUTE_CLASS.get(attr_id, "informational"),
     }
