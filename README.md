@@ -2,7 +2,7 @@
 
 DiskPulse Pro is a native PyQt6 Linux desktop application for block-device discovery, file-based `fio` direct-I/O benchmarks, SMART/NVMe diagnostics, SQLite history comparisons, and multi-page PDF reports.
 
-> **Never start the GUI with `sudo` or as root.** The GUI runs as your desktop user. Polkit starts a closed-verb helper only for SMART, kernel logs, temporary mounts, and `fio`; the helper drops back to your user before executing `fio`.
+> **Recommended: run the GUI as your desktop user.** Polkit starts a closed-verb helper only for SMART, kernel logs, temporary mounts, and `fio`; the helper drops back to your user before executing `fio`. Running as root is also supported: the helper runs directly and `fio` drops to `SUDO_UID` when available.
 
 ## Quick start: safe preview
 
