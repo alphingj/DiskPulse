@@ -27,7 +27,7 @@ The command prints the PDF, JSON, benchmark CSV, SMART CSV, chart paths, and ren
 ### One-line install from the release package
 
 ```bash
-curl -fsSL https://github.com/alphingj/DiskPulse/releases/download/v1.0.0/diskpulse-pro_1.0.0_all.deb -o /tmp/diskpulse-pro.deb && sudo apt-get install -y /tmp/diskpulse-pro.deb
+curl -fsSL https://github.com/alphingj/DiskPulse/releases/download/v1.0.1/diskpulse-pro_1.0.1_all.deb -o /tmp/diskpulse-pro.deb && sudo apt-get install -y /tmp/diskpulse-pro.deb
 ```
 
 Equivalent self-updating installer (resolves the latest GitHub release):
