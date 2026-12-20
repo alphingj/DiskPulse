@@ -176,7 +176,7 @@ class DiscoveryService:
             vlog(f"mock discovery returned {len(self.mock_devices)} devices", prefix="discovery")
             return self.mock_devices
         result = run_command(["lsblk", "-J", "-b", "-o", LSBLK_COLUMNS])
-        devices = parse_lsblk(result.stdout)
+        devices = [item for item in parse_lsblk(result.stdout) if item.type not in ("loop", "ram", "zram")]
         vlog(f"lsblk discovered {len(devices)} physical devices", prefix="discovery")
         try:
             usb_entries = parse_lsusb_tree(run_command(["lsusb", "-t"], check=False).stdout)
@@ -197,9 +197,16 @@ class DiscoveryService:
                     stat = os.statvfs(device.mountpoint)
                     device.free_bytes = stat.f_bavail * stat.f_frsize
                     device.writable = os.access(device.mountpoint, os.W_OK)
-                    device.write_test_allowed = device.role == "data" and device.writable
-                    if not device.writable:
-                        device.block_reason = "Mountpoint is not writable by this user"
+                    read_only = bool(stat.f_flag & os.ST_RDONLY)
+                    device.write_test_allowed = (
+                        device.role == "data"
+                        and not read_only
+                        and device.fstype.lower() != "swap"
+                    )
+                    if device.role == "data":
+                        device.block_reason = (
+                            "Filesystem is mounted read-only" if read_only else ""
+                        )
                 except OSError as exc:
                     device.block_reason = str(exc)
             elif device.type == "part" and not device.block_reason:
