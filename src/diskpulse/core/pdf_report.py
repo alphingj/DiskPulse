@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from .charts import generate_charts
 from .log import vlog
 from .models import RunRecord
+from .report_options import ReportOptions, export_html, one_page_summary
 from .risk import plain_verdict
 
 
@@ -119,7 +120,7 @@ class ReportGenerator:
         document.setHtml(html)
         document.print(writer)
 
-    def generate(self, run: RunRecord) -> dict[str, Any]:
+    def generate(self, run: RunRecord, options: ReportOptions | None = None) -> dict[str, Any]:
         if run.device is None:
             raise ValueError("A report requires device information")
         directory = self.output_root / run.id
@@ -202,7 +203,12 @@ class ReportGenerator:
             for item in (run.smart.attributes if run.smart else []):
                 writer.writerow({"id": item.id, "name": item.name, "value": item.value, "worst": item.worst,
                                  "threshold": item.threshold, "raw": item.raw, "severity": item.severity.value})
+        html_path = directory / f"{base}.html"
+        summary_path = directory / f"{base}_summary.txt"
+        export_html(run.to_dict(), html_path, options or ReportOptions())
+        summary_path.write_text(one_page_summary(run.to_dict()), encoding="utf-8")
         artifacts = {"pdf": str(pdf_path), "json": str(json_path), "csv": str(csv_path),
-                     "smart_csv": str(smart_csv_path), "renderer": renderer_note, "charts": charts}
+                     "smart_csv": str(smart_csv_path), "html": str(html_path),
+                     "summary": str(summary_path), "renderer": renderer_note, "charts": charts}
         vlog(f"report artifacts: {artifacts}", prefix="report")
         return artifacts
