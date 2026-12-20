@@ -6,6 +6,7 @@ import re
 import time
 from typing import Any, Callable
 
+from .exec import PolkitError
 from .log import vlog
 from .models import (
     Badge, ErrorLogEntry, Finding, Severity, SmartAttribute, SmartReport,
@@ -261,6 +262,8 @@ class SmartService:
                     prefix="smart",
                 )
                 return report
+            except PolkitError:
+                raise
             except (RuntimeError, ValueError) as exc:
                 vlog(f"smartctl {device_path} type={device_type} failed: {exc}", prefix="smart")
                 errors.append(str(exc))
