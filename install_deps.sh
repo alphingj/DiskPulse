@@ -3,12 +3,13 @@
 set -eu
 
 if [ "$(id -u)" -eq 0 ]; then
-    echo "Run this script as your normal desktop user; sudo is requested only for apt/install." >&2
-    exit 1
+    run_root() { "$@"; }
+else
+    run_root() { sudo "$@"; }
 fi
 
-sudo apt-get update
-sudo apt-get install -y \
+run_root apt-get update
+run_root apt-get install -y \
     python3 python3-venv python3-pip \
     fio smartmontools util-linux usbutils \
     libxcb-cursor0 libegl1 libgl1 \
@@ -18,27 +19,27 @@ sudo apt-get install -y \
 
 # polkit packaging was split: newer Kali/Debian/Ubuntu ship `pkexec`, older ones `policykit-1`.
 if apt-cache show pkexec >/dev/null 2>&1; then
-    sudo apt-get install -y pkexec
+    run_root apt-get install -y pkexec
 else
-    sudo apt-get install -y policykit-1
+    run_root apt-get install -y policykit-1
 fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-sudo rm -rf /usr/libexec/diskpulse/diskpulse
-sudo install -d -m 0755 /usr/libexec/diskpulse/diskpulse/core
-sudo install -m 0644 "$ROOT/src/diskpulse/__init__.py" /usr/libexec/diskpulse/diskpulse/__init__.py
+run_root rm -rf /usr/libexec/diskpulse/diskpulse
+run_root install -d -m 0755 /usr/libexec/diskpulse/diskpulse/core
+run_root install -m 0644 "$ROOT/src/diskpulse/__init__.py" /usr/libexec/diskpulse/diskpulse/__init__.py
 for file in "$ROOT"/src/diskpulse/core/*.py; do
-    sudo install -m 0644 "$file" "/usr/libexec/diskpulse/diskpulse/core/$(basename "$file")"
+    run_root install -m 0644 "$file" "/usr/libexec/diskpulse/diskpulse/core/$(basename "$file")"
 done
-cat <<'EOF' | sudo tee /usr/libexec/diskpulse/worker >/dev/null
+cat <<'EOF' | run_root tee /usr/libexec/diskpulse/worker >/dev/null
 #!/usr/bin/python3 -I
 import sys
 sys.path.insert(0, "/usr/libexec/diskpulse")
 from diskpulse.core.privileged_worker import main
 raise SystemExit(main())
 EOF
-sudo chmod 0755 /usr/libexec/diskpulse/worker
-sudo install -d -m 0755 /usr/share/polkit-1/actions
-sudo install -m 0644 "$ROOT/polkit/com.diskpulse.worker.policy" /usr/share/polkit-1/actions/com.diskpulse.worker.policy
+run_root chmod 0755 /usr/libexec/diskpulse/worker
+run_root install -d -m 0755 /usr/share/polkit-1/actions
+run_root install -m 0644 "$ROOT/polkit/com.diskpulse.worker.policy" /usr/share/polkit-1/actions/com.diskpulse.worker.policy
 
 echo "Dependencies and polkit helper installed. Create a venv and install requirements.txt next."
