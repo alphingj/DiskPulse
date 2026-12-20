@@ -116,6 +116,21 @@ def test_smart_service_does_not_retry_timeouts():
     assert client.calls == 1
 
 
+def test_smart_service_does_not_retry_helper_timeout_messages():
+    class Client:
+        calls = 0
+
+        def smart(self, _device, _args):
+            self.calls += 1
+            raise CommandError("smartctl timed out after 60 seconds")
+
+    client = Client()
+    service = SmartService(client)
+    with pytest.raises(CommandError, match="timed out"):
+        service.read("/dev/sdb")
+    assert client.calls == 1
+
+
 def test_root_client_runs_helper_directly(tmp_path, monkeypatch):
     helper = tmp_path / "worker"
     helper.write_text("#!/bin/sh\n")
