@@ -7,6 +7,7 @@ import pytest
 
 from diskpulse.core.client import PrivilegedClient, pkexec_env
 from diskpulse.core.exec import CommandError, PolkitError, PrivilegedTimeoutError
+from diskpulse.core.models import SmartReport
 from diskpulse.core.smart import SmartService
 
 
@@ -129,6 +130,12 @@ def test_smart_service_does_not_retry_helper_timeout_messages():
     with pytest.raises(CommandError, match="timed out"):
         service.read("/dev/sdb")
     assert client.calls == 1
+
+
+def test_smart_service_accepts_conveyance_self_test():
+    service = SmartService(None, SmartReport("/dev/sdb"))
+    result = service.start_self_test("/dev/sdb", "conveyance")
+    assert result["type"] == "conveyance"
 
 
 def test_root_client_runs_helper_directly(tmp_path, monkeypatch):
