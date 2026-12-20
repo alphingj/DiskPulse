@@ -43,3 +43,14 @@ def test_compare_matches_workloads_and_calculates_delta(tmp_path):
     assert len(comparison["metrics"]) == 4
     assert comparison["metrics"][0]["bw_delta_percent"] == 100
     assert comparison["left_score"] == 90
+
+
+def test_smart_history_returns_snapshots_by_serial(tmp_path):
+    store = HistoryStore(tmp_path / "history.db")
+    run = make_run()
+    store.save_run(run)
+    history = store.smart_history(run.device.serial)
+    assert len(history) == 1
+    assert history[0]["id"] == run.id
+    assert history[0]["score"] == 90
+    assert history[0]["smart"]["attributes"]
