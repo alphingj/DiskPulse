@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .log import vlog
 from .models import RunRecord, utc_now
 
 SCHEMA = """
@@ -145,6 +146,7 @@ class HistoryStore:
                          self._entry_text(entry, "status", "self_test_result"),
                          self._entry_int(entry.get("remaining_percent")), json.dumps(entry)),
                     )
+        vlog(f"saved run {run.id} kind={run.kind} device={device.path} benchmarks={len(run.benchmarks)}", prefix="history")
         return run.id
 
     @staticmethod
@@ -203,6 +205,7 @@ class HistoryStore:
                     "preset": key[0], "name": key[1], "left": left, "right": right,
                     "bw_delta_percent": ((right.get("bw_bytes", 0) - baseline) / baseline * 100) if baseline else None,
                 })
+        vlog(f"compare runs {first_id} vs {second_id}: {len(metrics)} matching workloads", prefix="history")
         return {"left": first, "right": second, "metrics": metrics,
                 "left_score": (first.get("smart") or {}).get("score"),
                 "right_score": (second.get("smart") or {}).get("score")}
