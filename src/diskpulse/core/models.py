@@ -234,6 +234,15 @@ class SmartReport:
     badge: Badge = Badge.HEALTHY
     smart_available: bool = True
     device_type: str = "auto"
+    vendor: str = ""
+    risk_rating: str = ""
+    verdict: dict[str, Any] = field(default_factory=dict)
+    completeness: dict[str, Any] = field(default_factory=dict)
+    cable_issues: list[dict[str, str]] = field(default_factory=list)
+    wear: dict[str, Any] = field(default_factory=dict)
+    firmware: dict[str, Any] = field(default_factory=dict)
+    sct_history: list[dict[str, Any]] = field(default_factory=list)
+    trends: dict[int, dict[str, Any]] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
