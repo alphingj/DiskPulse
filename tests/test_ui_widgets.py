@@ -75,3 +75,15 @@ def test_fleet_tab_lists_devices(app, tmp_path):
         assert window.fleet_table.item(0, 0).text() == devices[0].path
     finally:
         window.close()
+
+
+def test_block_map_tab_renders_scan_result(app, tmp_path):
+    window = MainWindow(mock=True, store=HistoryStore(tmp_path / "history.db"),
+                        report_generator=ReportGenerator(tmp_path / "reports"))
+    try:
+        result = window.client.read_scan("/dev/sdb", max_bytes=64 * 1024 * 1024)
+        window._block_scan_ready(result)
+        assert "failed=" in window.scan_summary.text()
+        assert window.block_map._cells()
+    finally:
+        window.close()
