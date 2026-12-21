@@ -8,8 +8,8 @@ from PyQt6.QtGui import QAction, QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-    QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStatusBar, QTabWidget,
-    QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStatusBar, QSystemTrayIcon,
+    QTabWidget, QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
 )
 
 from diskpulse.core.baselines import compare_to_baseline
@@ -28,6 +28,7 @@ from diskpulse.core.storage import HistoryStore
 from diskpulse.core.temperature import temperature_analytics
 from diskpulse.core.trends import attribute_deltas, predict_threshold
 from diskpulse.ui.themes.theme import apply_theme
+from diskpulse.ui.tray import TrayIcon
 from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
 from diskpulse.ui.widgets.block_map import BlockMapWidget
 from diskpulse.ui.widgets.compare_view import CompareView
@@ -104,6 +105,8 @@ class MainWindow(QMainWindow):
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
         self._apply_mode()
+        self.tray = None
+        self._setup_tray()
         self.refresh_devices()
         if smoke_test:
             QTimer.singleShot(400, self._smoke_start)
@@ -1240,6 +1243,15 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.critical(self, "DiskPulse Pro", message)
 
+    def _setup_tray(self) -> None:
+        if self.smoke_test or not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        try:
+            self.tray = TrayIcon(self)
+            self.tray.show()
+        except Exception:
+            self.tray = None
+
     def _apply_mode(self) -> None:
         for widget in (self.smart_table, self.error_table, self.dmesg_view, self.log_console):
             widget.setVisible(self.expert_mode)
@@ -1301,6 +1313,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         vlog("closing MainWindow", prefix="ui")
+        if self.tray is not None:
+            self.tray.hide()
         self.hotplug.stop()
         self.hotplug_timer.stop()
         self.benchmark.cancel()
