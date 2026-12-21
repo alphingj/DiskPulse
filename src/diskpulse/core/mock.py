@@ -87,6 +87,35 @@ class MockPrivilegedClient:
     def dmesg(self) -> str:
         return "2026-11-29T10:00:00 usb 2-2: new high-speed USB device\n2026-11-29T10:00:01 sd 0:0:0:0: [sdb] Attached SCSI disk"
 
+    def read_scan(self, device: str, max_bytes: int = 256 * 1024 * 1024) -> dict[str, Any]:
+        chunk_bytes = 4 * 1024 * 1024
+        chunks = max(1, min(64, max_bytes // chunk_bytes))
+        latency = [round(1.0 + (index % 7) * 0.4, 3) for index in range(chunks)]
+        slow = [
+            {"offset": index * chunk_bytes, "length": chunk_bytes, "latency_ms": 150.0}
+            for index in range(0, chunks, 17)
+        ]
+        failed = (
+            [{"offset": 3 * chunk_bytes, "length": chunk_bytes,
+              "error": "simulated read error", "latency_ms": 200.0}]
+            if chunks > 3 else []
+        )
+        return {
+            "device_path": device,
+            "chunk_bytes": chunk_bytes,
+            "bytes_read": chunks * chunk_bytes,
+            "total_bytes": chunks * chunk_bytes,
+            "chunks": chunks,
+            "latency_ms": latency,
+            "slow_regions": slow,
+            "failed_regions": failed,
+            "p99_ms": max(latency),
+            "p999_ms": max(latency),
+            "stall_count": len(slow),
+            "duration_ms": 100.0,
+            "read_only": True,
+        }
+
     def run_fio(self, *, partition: DeviceInfo, phase: BenchmarkPhase, cancel_event: threading.Event,
                 on_sample: Callable[[Sample], None] | None = None, engine: str = "io_uring") -> dict[str, Any]:
         samples = []
