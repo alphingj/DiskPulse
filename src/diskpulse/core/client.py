@@ -183,6 +183,9 @@ class PrivilegedClient:
     def dmesg(self) -> str:
         return self._call({"verb": "dmesg"})["text"]
 
+    def read_scan(self, device: str, max_bytes: int = 256 * 1024 * 1024) -> dict[str, Any]:
+        return self._call({"verb": "read-scan", "device": device, "max_bytes": max_bytes}, timeout=300)
+
     def mount(self, device: str) -> dict[str, Any]:
         return self._call({"verb": "mount", "device": device})
 
