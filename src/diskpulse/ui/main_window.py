@@ -29,6 +29,7 @@ from diskpulse.core.temperature import temperature_analytics
 from diskpulse.core.trends import attribute_deltas, predict_threshold
 from diskpulse.ui.themes.theme import apply_theme
 from diskpulse.ui.tray import TrayIcon
+from diskpulse.ui.wizard import FirstRunWizard
 from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
 from diskpulse.ui.widgets.block_map import BlockMapWidget
 from diskpulse.ui.widgets.compare_view import CompareView
@@ -107,6 +108,8 @@ class MainWindow(QMainWindow):
         self._apply_mode()
         self.tray = None
         self._setup_tray()
+        if not mock and not smoke_test and self.settings.value("firstRun", True, type=bool):
+            QTimer.singleShot(0, self._show_wizard)
         self.refresh_devices()
         if smoke_test:
             QTimer.singleShot(400, self._smoke_start)
@@ -1242,6 +1245,11 @@ class MainWindow(QMainWindow):
             print(f"UI_SMOKE_ERROR: {message}", flush=True)
         else:
             QMessageBox.critical(self, "DiskPulse Pro", message)
+
+    def _show_wizard(self) -> None:
+        wizard = FirstRunWizard(self)
+        wizard.exec()
+        self.settings.setValue("firstRun", False)
 
     def _setup_tray(self) -> None:
         if self.smoke_test or not QSystemTrayIcon.isSystemTrayAvailable():
