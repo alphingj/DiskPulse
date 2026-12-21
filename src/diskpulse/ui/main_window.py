@@ -29,6 +29,7 @@ from diskpulse.core.temperature import temperature_analytics
 from diskpulse.core.trends import attribute_deltas, predict_threshold
 from diskpulse.ui.themes.theme import apply_theme
 from diskpulse.ui.widgets.cards import Card, MetricCard, StatusPill
+from diskpulse.ui.widgets.block_map import BlockMapWidget
 from diskpulse.ui.widgets.compare_view import CompareView
 from diskpulse.ui.widgets.device_sidebar import DeviceSidebar, capacity
 from diskpulse.ui.widgets.health_gauge import HealthGauge
@@ -98,6 +99,7 @@ class MainWindow(QMainWindow):
         self.charts.set_dark(self.dark)
         self.compare_view.set_dark(self.dark)
         self.history_graph.set_dark(self.dark)
+        self.block_map.set_dark(self.dark)
         self.health_gauge.set_dark(self.dark)
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
@@ -213,6 +215,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._smart_tab(), "SMART and Health")
         self.tabs.addTab(self._history_tab(), "History and Compare")
         self.tabs.addTab(self._fleet_tab(), "Fleet")
+        self.tabs.addTab(self._block_map_tab(), "Block Map")
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setObjectName("mainSplitter")
         splitter.setChildrenCollapsible(False)
@@ -609,6 +612,68 @@ class MainWindow(QMainWindow):
             for column, value in enumerate(values):
                 self.fleet_table.setItem(row, column, QTableWidgetItem(value))
         self.fleet_table.resizeRowsToContents()
+
+    def _block_map_tab(self) -> QWidget:
+        page, layout = self._scroll_tab()
+        controls_card = Card("Block scan", "Non-destructive read scan with latency and failed-region map.")
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(QLabel("Scan limit"))
+        self.scan_max_spin = QSpinBox()
+        self.scan_max_spin.setRange(16, 4096)
+        self.scan_max_spin.setValue(256)
+        self.scan_max_spin.setSuffix(" MiB")
+        row.addWidget(self.scan_max_spin)
+        self.scan_button = QPushButton("Scan Selected Device")
+        self.scan_button.setObjectName("primaryButton")
+        self.scan_button.clicked.connect(self.start_block_scan)
+        row.addWidget(self.scan_button)
+        row.addStretch(1)
+        controls_card.addLayout(row)
+        self.scan_status = QLabel("Select a disk and run a read scan to map slow or failed blocks.")
+        self.scan_status.setObjectName("cardSubtitle")
+        self.scan_status.setWordWrap(True)
+        controls_card.addWidget(self.scan_status)
+        layout.addWidget(controls_card)
+
+        map_card = Card("Block map", "Teal = normal, amber = slow, red = failed read.")
+        self.block_map = BlockMapWidget()
+        map_card.addWidget(self.block_map, 1)
+        map_card.setMinimumHeight(320)
+        layout.addWidget(map_card, 2)
+
+        summary_card = Card("Scan summary")
+        self.scan_summary = QLabel("No scan yet.")
+        self.scan_summary.setObjectName("cardSubtitle")
+        self.scan_summary.setWordWrap(True)
+        summary_card.addWidget(self.scan_summary)
+        layout.addWidget(summary_card)
+        return page
+
+    def start_block_scan(self) -> None:
+        if self.active_thread:
+            return
+        disk = self.selected_disk()
+        if not disk:
+            self._show_error("Select a disk before running a block scan.")
+            return
+        max_bytes = self.scan_max_spin.value() * 1024 * 1024
+        self.scan_status.setText(f"Scanning {disk.path} (read-only, up to {self.scan_max_spin.value()} MiB)…")
+        self._set_status(f"Block scan · {disk.path}", "busy")
+        thread = FunctionThread(lambda: self.client.read_scan(disk.path, max_bytes=max_bytes))
+        thread.result.connect(self._block_scan_ready)
+        self._start_heavy(thread, f"Block scan · {disk.path}")
+
+    def _block_scan_ready(self, result: dict) -> None:
+        self.block_map.set_scan(result)
+        self.scan_summary.setText(
+            f"{result.get('device_path', '')}: read {result.get('bytes_read', 0):,} bytes in "
+            f"{result.get('chunks', 0)} chunks; p99={result.get('p99_ms', 0)} ms, "
+            f"p99.9={result.get('p999_ms', 0)} ms; slow={len(result.get('slow_regions', []))}, "
+            f"failed={len(result.get('failed_regions', []))}"
+        )
+        self.scan_status.setText("Block scan complete.")
+        self._set_status("Block scan complete", "ok")
 
     def _preset_changed(self, preset: str) -> None:
         hints = {
@@ -1194,6 +1259,7 @@ class MainWindow(QMainWindow):
         self.charts.set_dark(self.dark)
         self.compare_view.set_dark(self.dark)
         self.history_graph.set_dark(self.dark)
+        self.block_map.set_dark(self.dark)
         self.health_gauge.set_dark(self.dark)
         self.smart_table.set_dark(self.dark)
         self.sidebar.set_dark(self.dark)
