@@ -24,6 +24,7 @@ from .benchmark import build_fio_args, parse_interval_log_lines, validate_phase,
 from .discovery import LSBLK_COLUMNS, parse_lsblk
 from .exec import SAFE_ENV, CommandError, run_command
 from .models import BenchmarkPhase, DeviceInfo
+from .scan import read_scan
 
 FIO_BIN = shutil.which("fio") or "/usr/bin/fio"
 SMARTCTL_BIN = shutil.which("smartctl") or "/usr/sbin/smartctl"
@@ -434,6 +435,17 @@ def _fio(request: dict[str, Any]) -> dict[str, Any]:
         _cleanup()
 
 
+def _read_scan(request: dict[str, Any]) -> dict[str, Any]:
+    device = _validated_device(str(request.get("device", "")))
+    try:
+        max_bytes = int(request.get("max_bytes", 256 * 1024 * 1024))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid read-scan max_bytes") from exc
+    if not 1 <= max_bytes <= 4 * 1024**3:
+        raise ValueError("read-scan max_bytes must be between 1 byte and 4 GiB")
+    return read_scan(device, max_bytes=max_bytes)
+
+
 def dispatch(request: dict[str, Any]) -> dict[str, Any]:
     verb = request.get("verb")
     if verb == "probe":
@@ -444,6 +456,8 @@ def dispatch(request: dict[str, Any]) -> dict[str, Any]:
         return _selftest(request)
     if verb == "dmesg":
         return {"text": _dmesg()}
+    if verb == "read-scan":
+        return _read_scan(request)
     if verb == "mount":
         return _mount(request)
     if verb == "umount":
